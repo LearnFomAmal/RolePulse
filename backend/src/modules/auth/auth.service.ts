@@ -359,3 +359,30 @@ export const resetPassword = async (
     throw new Error("Unable to reset password.");
   }
 };
+
+export const resendResetOtpService = async (
+  input: ForgotPasswordInput
+): Promise<void> => {
+  const normalizedEmail = input.email.trim().toLowerCase();
+
+  const user = await User.findOne({
+    email: normalizedEmail,
+  });
+
+  // Do not reveal whether an account exists.
+  if (!user || !user.emailVerifiedAt || user.isBlocked) {
+    return;
+  }
+
+  const { otp } = await issueOtp(
+    user._id.toString(),
+    "reset_password"
+  );
+
+  await sendOtpEmail(
+    user.email,
+    user.name,
+    otp,
+    "reset_password"
+  );
+};

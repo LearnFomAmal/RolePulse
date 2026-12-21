@@ -30,6 +30,10 @@ import {
   resetPasswordSchema,
 } from "./auth.validation.js";
 
+import {
+  resendResetOtpController,
+} from "./auth.controller.js";
+
 const router = Router();
 
 router.post(
@@ -66,6 +70,12 @@ router.post(
   "/verify-reset-otp",
   validateBody(verifyResetOtpSchema),
   verifyResetOtpController
+);
+
+router.post(
+  "/resend-reset-otp",
+  validateBody(forgotPasswordSchema),
+  resendResetOtpController
 );
 
 router.post(

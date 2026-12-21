@@ -25,6 +25,7 @@ import {
   verifyResetOtp as verifyResetOtpService,
   resetPassword as resetPasswordService,
 } from "./auth.service.js";
+import { resendResetOtpService } from "./auth.service.js";
 
 export const register: RequestHandler = async (req, res) => {
   try {
@@ -341,6 +342,38 @@ export const resetPasswordController: RequestHandler = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Unable to reset password. Please try again.",
+    });
+  }
+};
+
+export const resendResetOtpController: RequestHandler = async (
+  req,
+  res
+) => {
+  try {
+    await resendResetOtpService(req.body);
+
+    return res.status(200).json({
+      success: true,
+      message:
+        "If an eligible account exists, a password reset OTP has been sent.",
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+
+    if (message.includes("Please wait")) {
+      return res.status(429).json({
+        success: false,
+        message,
+      });
+    }
+
+    console.error("Resend reset OTP error:", error);
+
+    return res.status(200).json({
+      success: true,
+      message:
+        "If an eligible account exists, a password reset OTP has been sent.",
     });
   }
 };
