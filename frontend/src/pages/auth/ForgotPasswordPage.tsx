@@ -24,7 +24,7 @@ function ForgotPasswordPage() {
     const dispatch = useAppDispatch();
 const navigate = useNavigate();
 
-const { isLoading, error } = useAppSelector(
+const { error } = useAppSelector(
   (state) => state.auth
 );
 
