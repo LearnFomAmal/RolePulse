@@ -111,3 +111,12 @@ export const logoutUser = async (): Promise<string> => {
 
   return response.data.message;
 };
+
+export const getCurrentUser = async (): Promise<AuthUser> => {
+  const response = await api.get<{
+    success: boolean;
+    user: AuthUser;
+  }>("/auth/me");
+
+  return response.data.user;
+};

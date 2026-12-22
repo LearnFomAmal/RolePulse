@@ -5,6 +5,12 @@ export interface AuthUser {
   role: "user" | "admin";
   emailVerifiedAt: string | null;
   timezone: string;
+  proExpiresAt: string | null;
+  skills?: string[];
+  settings?: {
+    theme: "light" | "dark" | "system";
+    emailReminders: boolean;
+  };
 }
 
 export type LoginCredentials = {

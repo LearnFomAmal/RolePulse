@@ -1,27 +1,30 @@
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import axios from "axios";
-import { verifyEmail } from "./auth.service";
-import { logoutUser } from "./auth.service";
 import type {
     ResetPasswordCredentials,
   VerifyEmailCredentials,
   VerifyResetOtpCredentials,
- 
 } from "./auth.types";
-import { loginUser } from "./auth.service";
+
 import type { AuthUser, LoginCredentials } from "./auth.types";
-import { registerUser } from "./auth.service";
+
 import type {
   RegisterCredentials,
   RegisterResult,
 } from "./auth.types";
-import { resendVerificationOtp } from "./auth.service";
-import { forgotPassword } from "./auth.service";
-import {
-  verifyResetOtp,
-  resendResetOtp,
+
+import { 
+resetPassword,
+getCurrentUser,
+forgotPassword,
+verifyResetOtp,
+resendResetOtp,
+resendVerificationOtp,
+registerUser ,
+loginUser ,
+logoutUser ,
+verifyEmail
 } from "./auth.service";
-import { resetPassword } from "./auth.service";
 
 
 export const loginThunk = createAsyncThunk<
@@ -222,6 +225,38 @@ export const logoutThunk = createAsyncThunk<
       }
 
       return rejectWithValue("Something went wrong.");
+    }
+  }
+);
+
+interface AuthCheckError {
+  message: string;
+  status: number | null;
+}
+
+export const getCurrentUserThunk = createAsyncThunk<
+  AuthUser,
+  void,
+  { rejectValue: AuthCheckError }
+>(
+  "auth/getCurrentUser",
+  async (_, { rejectWithValue }) => {
+    try {
+      return await getCurrentUser();
+    } catch (error) {
+      if (axios.isAxiosError<{ message?: string }>(error)) {
+        return rejectWithValue({
+          message:
+            error.response?.data?.message ??
+            "Unable to verify your session.",
+          status: error.response?.status ?? null,
+        });
+      }
+
+      return rejectWithValue({
+        message: "Something went wrong while checking your session.",
+        status: null,
+      });
     }
   }
 );

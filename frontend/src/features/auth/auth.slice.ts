@@ -1,5 +1,5 @@
 import { createSlice } from "@reduxjs/toolkit";
-import type { AuthUser, RegisterResult } from "./auth.types";
+import type { AuthUser } from "./auth.types";
 import {
   loginThunk,
   registerThunk,
@@ -9,23 +9,26 @@ import {
   verifyResetOtpThunk,
   resendResetOtpThunk,
  resetPasswordThunk, 
- logoutThunk
+ logoutThunk,
+ getCurrentUserThunk,
 } from "./auth.thunks";
 
 interface AuthState {
   user: AuthUser | null;
   isAuthenticated: boolean;
+  isCheckingAuth: boolean;
   isLoading: boolean;
   error: string | null;
-  registrationResult: RegisterResult | null;
+  authCheckError: string | null;
 }
 
 const initialState: AuthState = {
   user: null,
   isAuthenticated: false,
+  isCheckingAuth: true,
   isLoading: false,
   error: null,
-    registrationResult: null,
+  authCheckError: null,
 };
 
 const authSlice = createSlice({
@@ -48,11 +51,13 @@ const authSlice = createSlice({
 
       // Login successful
       .addCase(loginThunk.fulfilled, (state, action) => {
-        state.isLoading = false;
-        state.user = action.payload;
-        state.isAuthenticated = true;
-        state.error = null;
-      })
+  state.isLoading = false;
+  state.user = action.payload;
+  state.isAuthenticated = true;
+  state.isCheckingAuth = false;
+  state.authCheckError = null;
+  state.error = null;
+})
 
       // Login failed
       .addCase(loginThunk.rejected, (state, action) => {
@@ -65,11 +70,11 @@ const authSlice = createSlice({
     .addCase(registerThunk.pending, (state) => {
   state.isLoading = true;
   state.error = null;
-  state.registrationResult = null;
+
 })
 .addCase(registerThunk.fulfilled, (state, action) => {
   state.isLoading = false;
-  state.registrationResult = action.payload;
+  state.user = null;
   state.error = null;
 })
 .addCase(registerThunk.rejected, (state, action) => {
@@ -164,7 +169,8 @@ const authSlice = createSlice({
   state.isLoading = false;
   state.user = null;
   state.isAuthenticated = false;
-  state.registrationResult = null;
+  state.isCheckingAuth = false;
+  state.authCheckError = null;
   state.error = null;
 })
 .addCase(logoutThunk.rejected, (state, action) => {
@@ -172,6 +178,34 @@ const authSlice = createSlice({
   state.error = action.payload ?? "Logout failed.";
 })
 
+
+.addCase(getCurrentUserThunk.pending, (state) => {
+  state.isCheckingAuth = true;
+  state.authCheckError = null;
+})
+
+.addCase(getCurrentUserThunk.fulfilled, (state, action) => {
+  state.isCheckingAuth = false;
+  state.isAuthenticated = true;
+  state.user = action.payload;
+  state.authCheckError = null;
+})
+
+.addCase(getCurrentUserThunk.rejected, (state, action) => {
+  state.isCheckingAuth = false;
+
+  const error = action.payload;
+
+  if (error?.status === 401 || error?.status === 403) {
+    state.isAuthenticated = false;
+    state.user = null;
+    state.authCheckError = null;
+    return;
+  }
+
+  state.authCheckError =
+    error?.message ?? "Unable to verify your session.";
+});
   },
 });
 

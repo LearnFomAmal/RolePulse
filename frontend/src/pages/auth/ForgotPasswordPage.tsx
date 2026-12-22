@@ -1,7 +1,8 @@
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Mail } from "lucide-react";
+import { toast } from "react-hot-toast";
 
 import Input from "../../components/ui/Input";
 import Button from "../../components/ui/Button";
@@ -11,23 +12,15 @@ import {
   type ForgotPasswordFormValues,
 } from "../../features/auth/auth.schemas";
 
-
-import { useNavigate } from "react-router";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { clearAuthError } from "../../features/auth/auth.slice";
 import { forgotPasswordThunk } from "../../features/auth/auth.thunks";
-import { toast } from "react-hot-toast";
-
 
 function ForgotPasswordPage() {
+  const dispatch = useAppDispatch();
+  const navigate = useNavigate();
 
-    const dispatch = useAppDispatch();
-const navigate = useNavigate();
-
-const { error } = useAppSelector(
-  (state) => state.auth
-);
-
+  const { error, isLoading } = useAppSelector((state) => state.auth);
 
   const {
     register,
@@ -40,38 +33,36 @@ const { error } = useAppSelector(
     },
   });
 
-const onSubmit = async (values: ForgotPasswordFormValues) => {
-  dispatch(clearAuthError());
+  const onSubmit = async (values: ForgotPasswordFormValues) => {
+    dispatch(clearAuthError());
 
-  const result = await dispatch(
-    forgotPasswordThunk(values.email)
-  );
+    const result = await dispatch(forgotPasswordThunk(values.email));
 
-  if (forgotPasswordThunk.fulfilled.match(result)) {
-    toast.success(result.payload);
+    if (forgotPasswordThunk.fulfilled.match(result)) {
+      toast.success(result.payload);
 
-    navigate("/verify-reset-otp", {
-      state: { email: values.email },
-    });
-  }
-};
+      navigate("/verify-reset-otp", {
+        state: { email: values.email },
+      });
+    }
+  };
 
   return (
-    <div className="rounded-2xl border border-[#23434c] bg-[#0b252e]/95 p-7 shadow-2xl shadow-black/30 sm:p-9">
+    <div className="rounded-2xl border border-[#E2E8E9] bg-[#FAF9F]/95 p-7 text-[#042129] shadow-2xl shadow-black/30 sm:p-9">
       <div className="mb-7 flex justify-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-cyan-500/10">
-          <Mail className="h-8 w-8 text-cyan-400" />
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[#006D77]/15 bg-[#006D77]/10">
+          <Mail className="h-8 w-8 text-[#006D77]" />
         </div>
       </div>
 
       <div className="mb-8 text-center">
-        <h2 className="text-2xl font-bold tracking-tight text-white">
+        <h2 className="text-2xl font-bold tracking-tight text-[#042129]">
           Forgot password?
         </h2>
 
-        <p className="mt-3 text-sm leading-relaxed text-gray-400">
-          Enter your registered email address. We'll send you
-          a password reset code.
+        <p className="mt-3 text-sm leading-relaxed text-[#64748B]">
+          Enter your registered email address. We&apos;ll send you a password
+          reset code.
         </p>
       </div>
 
@@ -85,20 +76,25 @@ const onSubmit = async (values: ForgotPasswordFormValues) => {
           {...register("email")}
           error={errors.email?.message}
         />
-          {error && (
-    <p className="mt-2 text-sm text-red-400">
-      {error}
-    </p>
-    )}
-        <Button type="submit">
+
+        {error && (
+          <div
+            role="alert"
+            className="rounded-lg border border-red-500/25 bg-red-500/10 px-4 py-3 text-sm text-red-600"
+          >
+            {error}
+          </div>
+        )}
+
+        <Button type="submit" isLoading={isLoading}>
           Send OTP
         </Button>
       </form>
 
-      <div className="mt-8 border-t border-[#23434c] pt-6 text-center">
+      <div className="mt-8 border-t border-[#E2E8E9] pt-6 text-center">
         <Link
           to="/login"
-          className="text-sm font-medium text-cyan-400 transition-colors hover:text-cyan-300"
+          className="text-sm font-semibold text-[#006D77] transition-colors hover:text-[#005860]"
         >
           Back to login
         </Link>

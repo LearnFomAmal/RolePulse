@@ -17,7 +17,7 @@ function Button({
     <button
       {...props}
       disabled={disabled || isLoading}
-      className={`flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-3 text-sm font-semibold text-[#042129] shadow-lg shadow-cyan-500/10 transition-all duration-200 hover:bg-cyan-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 ${className ?? ""}`}
+      className={`flex w-full items-center justify-center gap-2 rounded-lg bg-[#006D77] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-cyan-500/10 transition-all duration-200 hover:bg-[#005860] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 ${className ?? ""}`}
     >
       {isLoading ? (
         <>

@@ -11,7 +11,7 @@ function Input({ label, error, id, className, ...props }: InputProps) {
     <div className="w-full space-y-2">
       <label
         htmlFor={id}
-        className="block text-sm font-medium text-gray-200"
+        className="block text-sm font-medium text-[#042129]"
       >
         {label}
       </label>
@@ -19,15 +19,15 @@ function Input({ label, error, id, className, ...props }: InputProps) {
       <input
         id={id}
         {...props}
-        className={`w-full rounded-lg border bg-[#0b252e] px-4 py-3 text-sm text-white outline-none transition-all duration-200 placeholder:text-gray-500 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/15 ${
+        className={`w-full rounded-lg border bg-[#FAF9F] px-4 py-3 text-sm text-[#042129] outline-none transition-all duration-200 placeholder:text-[#64748B] focus:ring-2 ${
           error
-            ? "border-red-500 focus:border-red-500 focus:ring-red-500/15"
-            : "border-[#25434b]"
+            ? "border-red-500 focus:border-red-500 focus:ring-red-500/20"
+            : "border-[#CBD5D7] focus:border-[#006D77] focus:ring-[#006D77]/20"
         } ${className ?? ""}`}
       />
 
       {error && (
-        <p className="text-xs font-medium text-red-400">
+        <p className="text-xs font-medium text-red-500">
           {error}
         </p>
       )}

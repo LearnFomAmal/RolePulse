@@ -203,6 +203,7 @@ export interface LoginResult {
     email: string;
     role: string;
     timezone: string;
+    proExpiresAt: Date | null;
   };
 }
 
@@ -269,6 +270,7 @@ export const loginUser = async (
       email: user.email,
       role: user.role,
       timezone: user.timezone,
+     proExpiresAt: user.proExpiresAt
     },
   };
 };

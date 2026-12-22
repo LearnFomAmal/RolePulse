@@ -1,4 +1,3 @@
-
 import { useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useForm } from "react-hook-form";
@@ -24,9 +23,7 @@ function ResetPasswordPage() {
   const email = location.state?.email as string | undefined;
   const otp = location.state?.otp as string | undefined;
 
-  const { isLoading, error } = useAppSelector(
-    (state) => state.auth
-  );
+  const { isLoading, error } = useAppSelector((state) => state.auth);
 
   const {
     register,
@@ -66,28 +63,28 @@ function ResetPasswordPage() {
   }
 
   return (
-    <div className="w-full max-w-md rounded-2xl border border-cyan-400/10 bg-[#0b2730]/90 p-6 shadow-2xl shadow-black/20 sm:p-8">
+    <div className="w-full max-w-md rounded-2xl border border-[#E2E8E9] bg-[#FAF9F]/95 p-6 text-[#042129] shadow-2xl shadow-black/30 sm:p-8">
       <div className="mb-7">
-        <p className="mb-2 text-sm font-medium text-cyan-400">
-          PASSWORD RECOVERY
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#006D77]">
+          Password recovery
         </p>
 
-        <h1 className="text-2xl font-bold text-white">
+        <h1 className="text-2xl font-bold tracking-tight text-[#042129]">
           Create new password
         </h1>
 
-        <p className="mt-2 text-sm leading-6 text-slate-400">
+        <p className="mt-2 text-sm leading-6 text-[#64748B]">
           Choose a strong password for your RolePulse account.
         </p>
 
-        <p className="mt-2 break-all text-sm font-medium text-cyan-300">
+        <p className="mt-2 break-all text-sm font-semibold text-[#006D77]">
           {email}
         </p>
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
         <PasswordInput
-         id="password"
+          id="password"
           label="New password"
           placeholder="Enter your new password"
           error={errors.newPassword?.message}
@@ -95,7 +92,7 @@ function ResetPasswordPage() {
         />
 
         <PasswordInput
-         id="password"
+          id="confirmPassword"
           label="Confirm new password"
           placeholder="Re-enter your new password"
           error={errors.confirmPassword?.message}
@@ -103,7 +100,12 @@ function ResetPasswordPage() {
         />
 
         {error && (
-          <p className="text-sm text-red-400">{error}</p>
+          <div
+            role="alert"
+            className="rounded-lg border border-red-500/25 bg-red-500/10 px-4 py-3 text-sm text-red-600"
+          >
+            {error}
+          </div>
         )}
 
         <Button type="submit" isLoading={isLoading}>
@@ -111,10 +113,10 @@ function ResetPasswordPage() {
         </Button>
       </form>
 
-      <div className="mt-6 border-t border-slate-700/70 pt-5 text-center">
+      <div className="mt-6 border-t border-[#E2E8E9] pt-5 text-center">
         <Link
           to="/login"
-          className="text-sm font-medium text-slate-400 transition hover:text-cyan-400"
+          className="text-sm font-semibold text-[#006D77] transition-colors hover:text-[#005860]"
         >
           Back to login
         </Link>

@@ -44,15 +44,15 @@ function LoginPage() {
 };
 
   return (
-    <div className="rounded-2xl border border-[#23434c] bg-[#0b252e]/95 p-7 shadow-2xl shadow-black/30 sm:p-9">
+    <div className="rounded-2xl border border-[#FAF9F6] bg-[#FAF9F]/95 p-7 shadow-2xl shadow-black/30 sm:p-9">
 
       {/* Heading */}
       <div className="mb-8">
-        <h2 className="text-2xl font-bold tracking-tight text-white">
+        <h2 className="text-2xl font-bold tracking-tight">
           Welcome back
         </h2>
 
-        <p className="mt-2 text-sm leading-relaxed text-gray-400">
+        <p className="mt-2 text-sm leading-relaxed text-gray-500">
           Sign in to continue to your RolePulse account.
         </p>
       </div>
@@ -85,7 +85,7 @@ function LoginPage() {
           <div className="flex justify-end">
             <Link
               to="/forgot-password"
-              className="text-sm font-medium text-cyan-400 transition-colors hover:text-cyan-300"
+              className="text-sm font-medium text-[#006D77] transition-colors hover:text-[#005860]"
             >
               Forgot password?
             </Link>
@@ -113,7 +113,7 @@ function LoginPage() {
           Don't have an account?{" "}
           <Link
             to="/register"
-            className="font-semibold text-cyan-400 transition-colors hover:text-cyan-300"
+            className="font-semibold text-[#006D77] transition-colors hover:text-[#005860]"
           >
             Create account
           </Link>
