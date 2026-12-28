@@ -7,6 +7,7 @@ import {
   type ApplicationStage,
 } from "./applications.types.js";
 import {
+  MAX_APPLICATION_NOTE_CONTENT_LENGTH,
   MAX_JOB_DESCRIPTION_LENGTH,
 } from "./applications.model.js";
 
@@ -225,4 +226,44 @@ export const applicationIdSchema = z
   .string()
   .regex(/^[\da-fA-F]{24}$/, "Invalid application ID.")
   .transform((value) => new Types.ObjectId(value));
+
+export const embeddedApplicationItemIdSchema = z
+  .string()
+  .regex(/^[\da-fA-F]{24}$/, "Invalid embedded item ID.")
+  .transform((value) => new Types.ObjectId(value));
+
+export const createApplicationNoteSchema = z
+  .object({
+    content: z
+      .string()
+      .trim()
+      .min(1, "Note content is required.")
+      .max(MAX_APPLICATION_NOTE_CONTENT_LENGTH),
+  })
+  .strict();
+
+const linkedinUrlSchema = z
+  .string()
+  .trim()
+  .url("Provide a valid LinkedIn URL.")
+  .refine((value) => {
+    const url = new URL(value);
+    return (
+      (url.protocol === "https:" || url.protocol === "http:") &&
+      (url.hostname === "linkedin.com" || url.hostname.endsWith(".linkedin.com"))
+    );
+  }, "URL must use the LinkedIn domain.");
+
+export const createApplicationContactSchema = z
+  .object({
+    name: z.string().trim().min(1, "Contact name is required."),
+    role: z.string().trim().optional(),
+    email: z.string().trim().email("Provide a valid email address.").optional(),
+    phone: z.string().trim().optional(),
+    linkedinUrl: linkedinUrlSchema.optional(),
+  })
+  .strict();
+
+export type CreateApplicationNoteInput = z.infer<typeof createApplicationNoteSchema>;
+export type CreateApplicationContactInput = z.infer<typeof createApplicationContactSchema>;
 

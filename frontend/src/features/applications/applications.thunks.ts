@@ -2,8 +2,12 @@ import { createAsyncThunk } from "@reduxjs/toolkit";
 import { isAxiosError } from "axios";
 import {
   ApplicationsClientError,
+  addApplicationContact,
+  addApplicationNote,
   archiveApplication,
   createApplication,
+  deleteApplicationContact,
+  deleteApplicationNote,
   deleteApplication,
   fetchAllApplications,
   fetchApplication,
@@ -17,12 +21,16 @@ import {
 import type {
   ApiErrorResponse,
   ApplicationsApiError,
+  ApplicationContact,
   ApplicationCreateData,
   ApplicationListData,
   ApplicationListParams,
   ApplicationMutationData,
+  ApplicationNote,
   ApplicationUpdateData,
   CreateApplicationPayload,
+  AddContactRequest,
+  AddNoteRequest,
   MoveApplicationStageData,
   MoveApplicationStagePayload,
   ReorderApplicationsData,
@@ -254,6 +262,70 @@ export const fetchApplicationHistoryThunk = createAsyncThunk<
         cursor,
       });
       return { applicationId, data, cursor: cursor ?? null };
+    } catch (error) {
+      return rejectWithValue(toApiError(error));
+    }
+  }
+);
+
+export const addApplicationNoteThunk = createAsyncThunk<
+  { applicationId: string; note: ApplicationNote },
+  { applicationId: string; payload: AddNoteRequest },
+  ThunkConfig
+>(
+  "applications/addNote",
+  async ({ applicationId, payload }, { rejectWithValue }) => {
+    try {
+      const note = await addApplicationNote(applicationId, payload);
+      return { applicationId, note };
+    } catch (error) {
+      return rejectWithValue(toApiError(error));
+    }
+  }
+);
+
+export const deleteApplicationNoteThunk = createAsyncThunk<
+  { applicationId: string; noteId: string },
+  { applicationId: string; noteId: string },
+  ThunkConfig
+>(
+  "applications/deleteNote",
+  async ({ applicationId, noteId }, { rejectWithValue }) => {
+    try {
+      await deleteApplicationNote(applicationId, noteId);
+      return { applicationId, noteId };
+    } catch (error) {
+      return rejectWithValue(toApiError(error));
+    }
+  }
+);
+
+export const addApplicationContactThunk = createAsyncThunk<
+  { applicationId: string; contact: ApplicationContact },
+  { applicationId: string; payload: AddContactRequest },
+  ThunkConfig
+>(
+  "applications/addContact",
+  async ({ applicationId, payload }, { rejectWithValue }) => {
+    try {
+      const contact = await addApplicationContact(applicationId, payload);
+      return { applicationId, contact };
+    } catch (error) {
+      return rejectWithValue(toApiError(error));
+    }
+  }
+);
+
+export const deleteApplicationContactThunk = createAsyncThunk<
+  { applicationId: string; contactId: string },
+  { applicationId: string; contactId: string },
+  ThunkConfig
+>(
+  "applications/deleteContact",
+  async ({ applicationId, contactId }, { rejectWithValue }) => {
+    try {
+      await deleteApplicationContact(applicationId, contactId);
+      return { applicationId, contactId };
     } catch (error) {
       return rejectWithValue(toApiError(error));
     }

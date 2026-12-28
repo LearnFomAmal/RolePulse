@@ -11,8 +11,14 @@ import {
   getNextActivePosition,
   incrementApplicationBoardVersion,
 } from "./application-position.service.js";
-import type { ApplicationStage } from "./applications.types.js";
 import type {
+  IApplicationContact,
+  IApplicationNote,
+  ApplicationStage,
+} from "./applications.types.js";
+import type {
+  CreateApplicationContactInput,
+  CreateApplicationNoteInput,
   CreateApplicationInput,
   HistoryQuery,
   ListApplicationsQuery,
@@ -504,6 +510,146 @@ export const getApplication = async (
     throw new ApplicationServiceError("Application not found.", 404, "APPLICATION_NOT_FOUND");
   }
   return application;
+};
+
+export const addApplicationNote = async (
+  userIdValue: string,
+  applicationId: Types.ObjectId,
+  input: CreateApplicationNoteInput
+): Promise<IApplicationNote> => {
+  const userId = new Types.ObjectId(userIdValue);
+  const now = new Date();
+  const note: IApplicationNote = {
+    _id: new Types.ObjectId(),
+    content: input.content,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const updatedApplication = await Application.findOneAndUpdate(
+    {
+      _id: applicationId,
+      userId,
+      $expr: {
+        $lt: [
+          { $size: { $ifNull: ["$notes", []] } },
+          MAX_APPLICATION_NOTES,
+        ],
+      },
+    },
+    { $push: { notes: note } },
+    { new: true, runValidators: true }
+  ).select("_id");
+
+  if (!updatedApplication) {
+    const applicationExists = await Application.exists({ _id: applicationId, userId });
+    if (!applicationExists) {
+      throw new ApplicationServiceError("Application not found.", 404, "APPLICATION_NOT_FOUND");
+    }
+    throw new ApplicationServiceError(
+      `An application can have at most ${MAX_APPLICATION_NOTES} notes.`,
+      409,
+      "NOTE_LIMIT_REACHED"
+    );
+  }
+
+  return note;
+};
+
+export const deleteApplicationNote = async (
+  userIdValue: string,
+  applicationId: Types.ObjectId,
+  noteId: Types.ObjectId
+): Promise<void> => {
+  const userId = new Types.ObjectId(userIdValue);
+  const result = await Application.updateOne(
+    {
+      _id: applicationId,
+      userId,
+      notes: { $elemMatch: { _id: noteId } },
+    },
+    { $pull: { notes: { _id: noteId } } }
+  );
+
+  if (result.matchedCount > 0) return;
+
+  const applicationExists = await Application.exists({ _id: applicationId, userId });
+  if (!applicationExists) {
+    throw new ApplicationServiceError("Application not found.", 404, "APPLICATION_NOT_FOUND");
+  }
+  throw new ApplicationServiceError("Application note not found.", 404, "APPLICATION_NOTE_NOT_FOUND");
+};
+
+export const addApplicationContact = async (
+  userIdValue: string,
+  applicationId: Types.ObjectId,
+  input: CreateApplicationContactInput
+): Promise<IApplicationContact> => {
+  const userId = new Types.ObjectId(userIdValue);
+  const now = new Date();
+  const contact: IApplicationContact = {
+    _id: new Types.ObjectId(),
+    name: input.name,
+    ...(input.role !== undefined ? { role: input.role } : {}),
+    ...(input.email !== undefined ? { email: input.email.toLowerCase() } : {}),
+    ...(input.phone !== undefined ? { phone: input.phone } : {}),
+    ...(input.linkedinUrl !== undefined ? { linkedinUrl: input.linkedinUrl } : {}),
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const updatedApplication = await Application.findOneAndUpdate(
+    {
+      _id: applicationId,
+      userId,
+      $expr: {
+        $lt: [
+          { $size: { $ifNull: ["$contacts", []] } },
+          MAX_APPLICATION_CONTACTS,
+        ],
+      },
+    },
+    { $push: { contacts: contact } },
+    { new: true, runValidators: true }
+  ).select("_id");
+
+  if (!updatedApplication) {
+    const applicationExists = await Application.exists({ _id: applicationId, userId });
+    if (!applicationExists) {
+      throw new ApplicationServiceError("Application not found.", 404, "APPLICATION_NOT_FOUND");
+    }
+    throw new ApplicationServiceError(
+      `An application can have at most ${MAX_APPLICATION_CONTACTS} contacts.`,
+      409,
+      "CONTACT_LIMIT_REACHED"
+    );
+  }
+
+  return contact;
+};
+
+export const deleteApplicationContact = async (
+  userIdValue: string,
+  applicationId: Types.ObjectId,
+  contactId: Types.ObjectId
+): Promise<void> => {
+  const userId = new Types.ObjectId(userIdValue);
+  const result = await Application.updateOne(
+    {
+      _id: applicationId,
+      userId,
+      contacts: { $elemMatch: { _id: contactId } },
+    },
+    { $pull: { contacts: { _id: contactId } } }
+  );
+
+  if (result.matchedCount > 0) return;
+
+  const applicationExists = await Application.exists({ _id: applicationId, userId });
+  if (!applicationExists) {
+    throw new ApplicationServiceError("Application not found.", 404, "APPLICATION_NOT_FOUND");
+  }
+  throw new ApplicationServiceError("Application contact not found.", 404, "APPLICATION_CONTACT_NOT_FOUND");
 };
 
 export const updateApplication = async (

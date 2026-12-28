@@ -2,8 +2,12 @@ import type { Request, RequestHandler } from "express";
 import mongoose from "mongoose";
 import { ApplicationServiceError } from "./applications.service.js";
 import {
+  addApplicationContact as addApplicationContactService,
+  addApplicationNote as addApplicationNoteService,
   archiveApplication as archiveApplicationService,
   createApplication as createApplicationService,
+  deleteApplicationContact as deleteApplicationContactService,
+  deleteApplicationNote as deleteApplicationNoteService,
   deleteApplication as deleteApplicationService,
   getApplication as getApplicationService,
   getApplicationHistory as getApplicationHistoryService,
@@ -15,6 +19,7 @@ import {
 } from "./applications.service.js";
 import {
   applicationIdSchema,
+  embeddedApplicationItemIdSchema,
   historyQuerySchema,
   listApplicationsQuerySchema,
   moveApplicationStageSchema,
@@ -36,6 +41,15 @@ const getUserId = (req: Request): string | null =>
 
 const getApplicationId = (req: Request, res: Parameters<RequestHandler>[1]) => {
   const parsed = applicationIdSchema.safeParse(req.params.id);
+  if (!parsed.success) {
+    sendValidationError(res, parsed.error);
+    return null;
+  }
+  return parsed.data;
+};
+
+const getEmbeddedItemId = (value: unknown, res: Parameters<RequestHandler>[1]) => {
+  const parsed = embeddedApplicationItemIdSchema.safeParse(value);
   if (!parsed.success) {
     sendValidationError(res, parsed.error);
     return null;
@@ -266,6 +280,80 @@ export const getApplicationHistory: RequestHandler = async (req, res) => {
   try {
     const result = await getApplicationHistoryService(userId, applicationId, parsed.data);
     return res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+export const addApplicationNote: RequestHandler = async (req, res) => {
+  const userId = getUserId(req);
+  if (!userId) {
+    return res.status(401).json({ success: false, message: "Authentication required." });
+  }
+  const applicationId = getApplicationId(req, res);
+  if (!applicationId) return;
+
+  try {
+    const note = await addApplicationNoteService(userId, applicationId, req.body);
+    return res.status(201).json({ success: true, data: { note } });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+export const deleteApplicationNote: RequestHandler = async (req, res) => {
+  const userId = getUserId(req);
+  if (!userId) {
+    return res.status(401).json({ success: false, message: "Authentication required." });
+  }
+  const applicationId = getApplicationId(req, res);
+  if (!applicationId) return;
+  const noteId = getEmbeddedItemId(req.params.noteId, res);
+  if (!noteId) return;
+
+  try {
+    await deleteApplicationNoteService(userId, applicationId, noteId);
+    return res.status(200).json({
+      success: true,
+      data: { message: "Application note deleted." },
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+export const addApplicationContact: RequestHandler = async (req, res) => {
+  const userId = getUserId(req);
+  if (!userId) {
+    return res.status(401).json({ success: false, message: "Authentication required." });
+  }
+  const applicationId = getApplicationId(req, res);
+  if (!applicationId) return;
+
+  try {
+    const contact = await addApplicationContactService(userId, applicationId, req.body);
+    return res.status(201).json({ success: true, data: { contact } });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+export const deleteApplicationContact: RequestHandler = async (req, res) => {
+  const userId = getUserId(req);
+  if (!userId) {
+    return res.status(401).json({ success: false, message: "Authentication required." });
+  }
+  const applicationId = getApplicationId(req, res);
+  if (!applicationId) return;
+  const contactId = getEmbeddedItemId(req.params.contactId, res);
+  if (!contactId) return;
+
+  try {
+    await deleteApplicationContactService(userId, applicationId, contactId);
+    return res.status(200).json({
+      success: true,
+      data: { message: "Application contact deleted." },
+    });
   } catch (error) {
     return handleError(res, error);
   }

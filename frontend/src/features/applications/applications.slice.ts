@@ -6,9 +6,13 @@ import type {
   StageHistory,
 } from "./applications.types";
 import {
+  addApplicationContactThunk,
+  addApplicationNoteThunk,
   archiveApplicationThunk,
   createApplicationThunk,
+  deleteApplicationContactThunk,
   deleteApplicationThunk,
+  deleteApplicationNoteThunk,
   fetchApplicationHistoryThunk,
   fetchApplicationThunk,
   fetchApplicationsThunk,
@@ -27,7 +31,11 @@ export type ApplicationMutation =
   | "reorder"
   | "archive"
   | "restore"
-  | "delete";
+  | "delete"
+  | "addNote"
+  | "deleteNote"
+  | "addContact"
+  | "deleteContact";
 
 interface MutationRequest {
   status: RequestStatus;
@@ -88,6 +96,10 @@ const initialState: ApplicationsState = {
     archive: idleMutation(),
     restore: idleMutation(),
     delete: idleMutation(),
+    addNote: idleMutation(),
+    deleteNote: idleMutation(),
+    addContact: idleMutation(),
+    deleteContact: idleMutation(),
   },
 };
 
@@ -412,6 +424,60 @@ const applicationsSlice = createSlice({
           message: action.error.message ?? "Unable to load application history.",
           status: null,
         };
+      })
+      .addCase(addApplicationNoteThunk.pending, (state) => {
+        state.mutations.addNote = { status: "loading", error: null };
+      })
+      .addCase(addApplicationNoteThunk.fulfilled, (state, action) => {
+        if (state.selectedApplication?._id === action.payload.applicationId) {
+          state.selectedApplication.notes ??= [];
+          state.selectedApplication.notes.push(action.payload.note);
+        }
+        completeMutation(state, "addNote");
+      })
+      .addCase(addApplicationNoteThunk.rejected, (state, action) => {
+        rejectMutation(state, "addNote", action.payload);
+      })
+      .addCase(deleteApplicationNoteThunk.pending, (state) => {
+        state.mutations.deleteNote = { status: "loading", error: null };
+      })
+      .addCase(deleteApplicationNoteThunk.fulfilled, (state, action) => {
+        if (state.selectedApplication?._id === action.payload.applicationId) {
+          state.selectedApplication.notes = (state.selectedApplication.notes ?? []).filter(
+            (note) => note._id !== action.payload.noteId
+          );
+        }
+        completeMutation(state, "deleteNote");
+      })
+      .addCase(deleteApplicationNoteThunk.rejected, (state, action) => {
+        rejectMutation(state, "deleteNote", action.payload);
+      })
+      .addCase(addApplicationContactThunk.pending, (state) => {
+        state.mutations.addContact = { status: "loading", error: null };
+      })
+      .addCase(addApplicationContactThunk.fulfilled, (state, action) => {
+        if (state.selectedApplication?._id === action.payload.applicationId) {
+          state.selectedApplication.contacts ??= [];
+          state.selectedApplication.contacts.push(action.payload.contact);
+        }
+        completeMutation(state, "addContact");
+      })
+      .addCase(addApplicationContactThunk.rejected, (state, action) => {
+        rejectMutation(state, "addContact", action.payload);
+      })
+      .addCase(deleteApplicationContactThunk.pending, (state) => {
+        state.mutations.deleteContact = { status: "loading", error: null };
+      })
+      .addCase(deleteApplicationContactThunk.fulfilled, (state, action) => {
+        if (state.selectedApplication?._id === action.payload.applicationId) {
+          state.selectedApplication.contacts = (state.selectedApplication.contacts ?? []).filter(
+            (contact) => contact._id !== action.payload.contactId
+          );
+        }
+        completeMutation(state, "deleteContact");
+      })
+      .addCase(deleteApplicationContactThunk.rejected, (state, action) => {
+        rejectMutation(state, "deleteContact", action.payload);
       });
   },
 });

@@ -50,18 +50,22 @@ export interface IApplicationAiMatch {
 }
 
 export interface IApplicationNote {
+  _id: Types.ObjectId;
   content: string;
   createdAt: Date;
   updatedAt: Date;
 }
 
 export interface IApplicationContact {
+  _id: Types.ObjectId;
   name: string;
   role?: string;
   email?: string;
   phone?: string;
   linkedinUrl?: string;
   notes?: string;
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 
 export interface IApplication {

@@ -2,14 +2,21 @@ import api from "../../lib/axios";
 import type {
   ArchiveOrRestoreApplicationResponse,
   Application,
+  ApplicationContact,
   ApplicationCreateData,
   ApplicationListData,
   ApplicationListParams,
   ApplicationMutationData,
+  ApplicationNote,
   ApplicationUpdateData,
+  AddApplicationContactResponse,
+  AddApplicationNoteResponse,
+  AddContactRequest,
+  AddNoteRequest,
   CreateApplicationResponse,
   GetApplicationHistoryResponse,
   GetApplicationResponse,
+  DeleteApplicationItemResponse,
   ListApplicationsResponse,
   MoveApplicationStageResponse,
   CreateApplicationPayload,
@@ -180,5 +187,45 @@ export const fetchApplicationHistory = async (
     }
   );
   return response.data.data;
+};
+
+export const addApplicationNote = async (
+  applicationId: string,
+  payload: AddNoteRequest
+): Promise<ApplicationNote> => {
+  const response = await api.post<AddApplicationNoteResponse>(
+    `/applications/${applicationId}/notes`,
+    payload
+  );
+  return response.data.data.note;
+};
+
+export const deleteApplicationNote = async (
+  applicationId: string,
+  noteId: string
+): Promise<void> => {
+  await api.delete<DeleteApplicationItemResponse>(
+    `/applications/${applicationId}/notes/${noteId}`
+  );
+};
+
+export const addApplicationContact = async (
+  applicationId: string,
+  payload: AddContactRequest
+): Promise<ApplicationContact> => {
+  const response = await api.post<AddApplicationContactResponse>(
+    `/applications/${applicationId}/contacts`,
+    payload
+  );
+  return response.data.data.contact;
+};
+
+export const deleteApplicationContact = async (
+  applicationId: string,
+  contactId: string
+): Promise<void> => {
+  await api.delete<DeleteApplicationItemResponse>(
+    `/applications/${applicationId}/contacts/${contactId}`
+  );
 };
 

@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { AlertCircle, Archive, ArrowLeft, ExternalLink, LoaderCircle, Pencil, RefreshCw, X } from "lucide-react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { AlertCircle, Archive, ArrowLeft, ExternalLink, LoaderCircle, Pencil, RefreshCw, Trash2, X } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { clearApplicationHistory, clearSelectedApplication } from "../../features/applications/applications.slice";
-import { archiveApplicationThunk, deleteApplicationThunk, fetchApplicationHistoryThunk, fetchApplicationThunk, fetchApplicationsThunk } from "../../features/applications/applications.thunks";
-import type { ApplicationStage, StageHistory } from "../../features/applications/applications.types";
+import { addApplicationContactThunk, addApplicationNoteThunk, archiveApplicationThunk, deleteApplicationContactThunk, deleteApplicationNoteThunk, deleteApplicationThunk, fetchApplicationHistoryThunk, fetchApplicationThunk, fetchApplicationsThunk } from "../../features/applications/applications.thunks";
+import type { AddContactRequest, ApplicationStage } from "../../features/applications/applications.types";
 import AddApplicationForm from "./AddApplicationForm";
 import ConfirmationDialog from "./ConfirmationDialog";
 
@@ -72,6 +75,48 @@ const safeJobUrl = (value?: string): string | null => {
   }
 };
 
+const optionalContactText = z.string().trim().transform((value) => value || undefined);
+const optionalContactEmail = optionalContactText.pipe(
+  z.union([z.email("Enter a valid email address."), z.undefined()])
+);
+const optionalLinkedInUrl = optionalContactText.pipe(
+  z.union([
+    z.url("Enter a valid LinkedIn URL.").refine((value) => {
+      const url = new URL(value);
+      return (
+        (url.protocol === "https:" || url.protocol === "http:") &&
+        (url.hostname === "linkedin.com" || url.hostname.endsWith(".linkedin.com"))
+      );
+    }, "Use a URL on linkedin.com."),
+    z.undefined(),
+  ])
+);
+
+const contactFormSchema = z.object({
+  name: z.string().trim().min(1, "Name is required."),
+  role: optionalContactText,
+  email: optionalContactEmail,
+  phone: optionalContactText,
+  linkedinUrl: optionalLinkedInUrl,
+});
+
+type ContactFormInput = z.input<typeof contactFormSchema>;
+type ContactFormValues = z.output<typeof contactFormSchema>;
+
+type PanelConfirmation =
+  | "archive"
+  | "delete"
+  | { kind: "note" | "contact"; id: string }
+  | null;
+
+interface TimelineEntry {
+  id: string;
+  timestamp: string | null;
+  label: string;
+  description: string;
+  meta?: string;
+}
+
 const DetailRow = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="grid gap-1 border-b border-gray-100 py-3 sm:grid-cols-[9rem_1fr] sm:gap-4">
     <dt className="text-xs font-medium uppercase tracking-wide text-gray-400">{label}</dt>
@@ -79,31 +124,19 @@ const DetailRow = ({ label, children }: { label: string; children: ReactNode }) 
   </div>
 );
 
-const HistoryTimeline = ({ items }: { items: StageHistory[] }) => {
-  const history = [...items].sort((left, right) => {
-    const timeDifference = new Date(left.movedAt).getTime() - new Date(right.movedAt).getTime();
-    return timeDifference || left._id.localeCompare(right._id);
-  });
-
-  if (history.length === 0) {
-    return <p className="rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-500">No stage changes recorded yet.</p>;
+const ApplicationTimeline = ({ entries }: { entries: TimelineEntry[] }) => {
+  if (entries.length === 0) {
+    return <p className="rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-500">No activity has been recorded yet.</p>;
   }
 
   return (
     <ol className="ml-2 border-l border-[#B9D4D5]">
-      {history.map((entry) => (
-        <li key={entry._id} className="relative pb-5 pl-5 last:pb-0">
+      {entries.map((entry) => (
+        <li key={entry.id} className="relative pb-5 pl-5 last:pb-0">
           <span className="absolute -left-[5px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#006D77] ring-1 ring-[#B9D4D5]" />
-          <p className="text-sm font-medium text-gray-800">
-            {entry.fromStage ? stageLabels[entry.fromStage] : "Created"}
-            <span className="mx-1.5 text-gray-400">→</span>
-            {stageLabels[entry.toStage]}
-          </p>
-          <p className="mt-1 text-xs text-gray-500">{formatDate(entry.movedAt) ?? "Date unavailable"}</p>
-          <p className="mt-1 text-xs text-gray-400">
-            {entry.via === "user" ? "Updated by you" : entry.via === "import" ? "Imported" : "System update"}
-          </p>
-          {entry.note && <p className="mt-2 rounded-md bg-gray-50 px-3 py-2 text-xs leading-5 text-gray-600">{entry.note}</p>}
+          <p className="text-sm font-semibold text-gray-800">{entry.label}</p>
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-5 text-gray-600">{entry.description}</p>
+          <p className="mt-1 text-xs text-gray-400">{formatDate(entry.timestamp) ?? "Date unavailable"}{entry.meta ? ` - ${entry.meta}` : ""}</p>
         </li>
       ))}
     </ol>
@@ -117,7 +150,9 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
   const archiveRequestLock = useRef(false);
   const deleteRequestLock = useRef(false);
   const [editing, setEditing] = useState(false);
-  const [confirmation, setConfirmation] = useState<"archive" | "delete" | null>(null);
+  const [confirmation, setConfirmation] = useState<PanelConfirmation>(null);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [historyComplete, setHistoryComplete] = useState(false);
   const detailStatus = useAppSelector((state) => state.applications.detailStatus);
   const detailError = useAppSelector((state) => state.applications.detailError);
   const selectedApplication = useAppSelector((state) => state.applications.selectedApplication);
@@ -127,6 +162,14 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
   const historyError = useAppSelector((state) => state.applications.historyError);
   const isArchiving = useAppSelector((state) => state.applications.mutations.archive.status === "loading");
   const isDeleting = useAppSelector((state) => state.applications.mutations.delete.status === "loading");
+  const isAddingNote = useAppSelector((state) => state.applications.mutations.addNote.status === "loading");
+  const isDeletingNote = useAppSelector((state) => state.applications.mutations.deleteNote.status === "loading");
+  const isAddingContact = useAppSelector((state) => state.applications.mutations.addContact.status === "loading");
+  const isDeletingContact = useAppSelector((state) => state.applications.mutations.deleteContact.status === "loading");
+  const contactForm = useForm<ContactFormInput, unknown, ContactFormValues>({
+    resolver: zodResolver(contactFormSchema),
+    defaultValues: { name: "", role: "", email: "", phone: "", linkedinUrl: "" },
+  });
 
   const loadDetails = useCallback(() => {
     requestStarted.current = true;
@@ -135,6 +178,7 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
 
   const loadHistory = useCallback(async () => {
     historyRequestStarted.current = true;
+    setHistoryComplete(false);
     let cursor: string | undefined;
     try {
       do {
@@ -143,6 +187,7 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
         ).unwrap();
         cursor = result.data.page.nextCursor ?? undefined;
       } while (cursor);
+      setHistoryComplete(true);
     } catch {
       // The panel renders the history error from Redux.
     }
@@ -222,12 +267,123 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
     }
   };
 
+  const handleAddNote = async () => {
+    const content = noteDraft.trim();
+    if (!content || content.length > 2_000 || isAddingNote || !application) return;
+    try {
+      await dispatch(addApplicationNoteThunk({ applicationId, payload: { content } })).unwrap();
+      setNoteDraft("");
+      toast.success("Note added.");
+    } catch (error) {
+      toast.error(
+        typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+          ? error.message
+          : "Could not add this note. Please try again."
+      );
+    }
+  };
+
+  const handleAddContact = async (values: ContactFormValues) => {
+    if (!application || isAddingContact) return;
+    const payload: AddContactRequest = {
+      name: values.name,
+      ...(values.role ? { role: values.role } : {}),
+      ...(values.email ? { email: values.email } : {}),
+      ...(values.phone ? { phone: values.phone } : {}),
+      ...(values.linkedinUrl ? { linkedinUrl: values.linkedinUrl } : {}),
+    };
+    try {
+      await dispatch(addApplicationContactThunk({ applicationId, payload })).unwrap();
+      contactForm.reset();
+      toast.success("Contact added.");
+    } catch (error) {
+      toast.error(
+        typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+          ? error.message
+          : "Could not add this contact. Please try again."
+      );
+    }
+  };
+
+  const handleDeleteNote = async (noteId: string) => {
+    if (isDeletingNote) return;
+    try {
+      await dispatch(deleteApplicationNoteThunk({ applicationId, noteId })).unwrap();
+      setConfirmation(null);
+      toast.success("Note deleted.");
+    } catch (error) {
+      toast.error(
+        typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+          ? error.message
+          : "Could not delete this note. Please try again."
+      );
+    }
+  };
+
+  const handleDeleteContact = async (contactId: string) => {
+    if (isDeletingContact) return;
+    try {
+      await dispatch(deleteApplicationContactThunk({ applicationId, contactId })).unwrap();
+      setConfirmation(null);
+      toast.success("Contact deleted.");
+    } catch (error) {
+      toast.error(
+        typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+          ? error.message
+          : "Could not delete this contact. Please try again."
+      );
+    }
+  };
+
   const application = selectedApplication?._id === applicationId ? selectedApplication : null;
   const salary = application && (application.salaryMin !== undefined || application.salaryMax !== undefined)
-    ? `${application.salaryMin !== undefined ? formatMoney(application.salaryMin, application.salaryCurrency) : ""}${application.salaryMin !== undefined && application.salaryMax !== undefined ? " – " : ""}${application.salaryMax !== undefined ? formatMoney(application.salaryMax, application.salaryCurrency) : ""} / year`
+    ? `${application.salaryMin !== undefined ? formatMoney(application.salaryMin, application.salaryCurrency) : ""}${application.salaryMin !== undefined && application.salaryMax !== undefined ? " - " : ""}${application.salaryMax !== undefined ? formatMoney(application.salaryMax, application.salaryCurrency) : ""} / year`
     : null;
   const history = historyApplicationId === applicationId ? historyItems : [];
   const jobUrl = safeJobUrl(application?.jobLink);
+  const notes = application?.notes ?? [];
+  const contacts = application?.contacts ?? [];
+  const timelineEntries = useMemo<TimelineEntry[]>(() => {
+    if (!application) return [];
+    const entries: TimelineEntry[] = [
+      {
+        id: `created-${application._id}`,
+        timestamp: application.createdAt || null,
+        label: "Application created",
+        description: `${application.company}: ${application.jobTitle}`,
+      },
+      ...history.map((entry) => ({
+        id: `stage-${entry._id}`,
+        timestamp: entry.movedAt || null,
+        label: "Stage changed",
+        description: entry.fromStage
+          ? `${stageLabels[entry.fromStage]} -> ${stageLabels[entry.toStage]}`
+          : `Started in ${stageLabels[entry.toStage]}`,
+        meta: `Via: ${entry.via}`,
+      })),
+      ...notes.map((note) => ({
+        id: `note-${note._id}`,
+        timestamp: note.createdAt || null,
+        label: "Note added",
+        description: note.content.length > 180 ? `${note.content.slice(0, 177)}...` : note.content,
+      })),
+      ...contacts.map((contact) => ({
+        id: `contact-${contact._id}`,
+        timestamp: contact.createdAt || null,
+        label: "Contact added",
+        description: contact.name,
+      })),
+    ];
+    return entries.sort((left, right) => {
+      const leftTime = left.timestamp ? new Date(left.timestamp).getTime() : Number.NaN;
+      const rightTime = right.timestamp ? new Date(right.timestamp).getTime() : Number.NaN;
+      const leftValid = Number.isFinite(leftTime);
+      const rightValid = Number.isFinite(rightTime);
+      if (leftValid && rightValid && leftTime !== rightTime) return leftTime - rightTime;
+      if (leftValid !== rightValid) return leftValid ? -1 : 1;
+      return left.id.localeCompare(right.id);
+    });
+  }, [application, contacts, history, notes]);
 
   return (
     <div
@@ -267,7 +423,7 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
           ) : (
             <div className="flex flex-1 items-center justify-center gap-3 text-sm text-gray-500" role="status">
               <LoaderCircle className="h-6 w-6 animate-spin text-[#006D77]" aria-hidden="true" />
-              Loading application…
+              Loading application...
             </div>
           )
         ) : editing ? (
@@ -298,7 +454,7 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
                 </button>
                 <button type="button" onClick={() => setConfirmation("archive")} disabled={isArchiving || isDeleting} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-60">
                   {isArchiving ? <LoaderCircle size={15} className="animate-spin" /> : <Archive size={15} aria-hidden="true" />}
-                  {isArchiving ? "Archiving…" : "Archive"}
+                  {isArchiving ? "Archiving..." : "Archive"}
                 </button>
               </div>
             </div>
@@ -342,22 +498,146 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
               </section>
             )}
 
-            <section className="mt-7 border-t border-gray-100 pt-5">
-              <h3 className="mb-4 text-sm font-semibold text-gray-900">Stage history</h3>
-              {historyStatus === "loading" && historyApplicationId !== applicationId && (
-                <div className="flex items-center gap-2 py-3 text-sm text-gray-500" role="status"><LoaderCircle className="h-4 w-4 animate-spin" /> Loading history…</div>
-              )}
-              {historyStatus === "loading" && historyApplicationId === applicationId && <p className="mb-3 text-xs text-gray-400">Loading remaining history…</p>}
-              {historyStatus === "failed" && (
-                <div className="rounded-lg border border-red-100 bg-red-50/50 p-3" role="alert">
-                  <p className="text-sm text-red-700">{historyError?.message ?? "Could not load stage history."}</p>
-                  <button type="button" onClick={() => { historyRequestStarted.current = false; void loadHistory(); }} className="mt-2 text-sm font-semibold text-[#006D77] hover:underline">Try again</button>
+            <section className="mt-7 border-t border-gray-100 pt-5" aria-labelledby="application-notes-heading">
+              <div className="flex items-center justify-between gap-3">
+                <h3 id="application-notes-heading" className="text-sm font-semibold text-gray-900">Notes</h3>
+                <span className="text-xs text-gray-500">{notes.length} / 30</span>
+              </div>
+              <div className="mt-3">
+                <label htmlFor="application-note-draft" className="sr-only">Write a note</label>
+                <textarea
+                  id="application-note-draft"
+                  value={noteDraft}
+                  onChange={(event) => setNoteDraft(event.target.value.slice(0, 2_000))}
+                  maxLength={2_000}
+                  rows={3}
+                  placeholder="Add an update or reminder…"
+                  disabled={isAddingNote || notes.length >= 30}
+                  className="w-full resize-y rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-800 outline-none transition focus:border-[#006D77] focus:ring-2 focus:ring-[#006D77]/15 disabled:bg-gray-50"
+                />
+                <div className="mt-2 flex items-center justify-between gap-3">
+                  <span className="text-xs text-gray-400">{noteDraft.length} / 2,000 characters</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleAddNote()}
+                    disabled={isAddingNote || notes.length >= 30 || !noteDraft.trim()}
+                    className="rounded-lg bg-[#006D77] px-3 py-2 text-sm font-semibold text-white hover:bg-[#005860] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {isAddingNote ? "Adding…" : "Add note"}
+                  </button>
                 </div>
+                {notes.length >= 30 && <p className="mt-2 text-xs text-amber-700">This application has reached its 30-note limit.</p>}
+              </div>
+              {notes.length === 0 ? (
+                <p className="mt-4 rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-500">No notes yet.</p>
+              ) : (
+                <ul className="mt-4 space-y-3">
+                  {[...notes].sort((left, right) => {
+                    const leftTime = left.createdAt ? new Date(left.createdAt).getTime() : Number.NaN;
+                    const rightTime = right.createdAt ? new Date(right.createdAt).getTime() : Number.NaN;
+                    if (Number.isFinite(leftTime) && Number.isFinite(rightTime)) return rightTime - leftTime;
+                    if (Number.isFinite(leftTime) !== Number.isFinite(rightTime)) return Number.isFinite(leftTime) ? -1 : 1;
+                    return right._id.localeCompare(left._id);
+                  }).map((note) => (
+                    <li key={note._id} className="rounded-xl border border-gray-200 p-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="min-w-0 whitespace-pre-wrap break-words text-sm leading-5 text-gray-700">{note.content}</p>
+                        <button
+                          type="button"
+                          aria-label="Delete note"
+                          title="Delete note"
+                          onClick={() => setConfirmation({ kind: "note", id: note._id })}
+                          disabled={isDeletingNote || isAddingNote}
+                          className="shrink-0 rounded-md p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      </div>
+                      <p className="mt-2 text-xs text-gray-400">{formatDate(note.createdAt) ?? "Date unavailable"}</p>
+                    </li>
+                  ))}
+                </ul>
               )}
-              {historyStatus === "succeeded" && historyApplicationId === applicationId && <HistoryTimeline items={history} />}
-              {historyStatus === "idle" && <div className="flex items-center gap-2 py-3 text-sm text-gray-500" role="status"><LoaderCircle className="h-4 w-4 animate-spin" /> Loading history…</div>}
             </section>
 
+            <section className="mt-7 border-t border-gray-100 pt-5" aria-labelledby="application-contacts-heading">
+              <div className="flex items-center justify-between gap-3">
+                <h3 id="application-contacts-heading" className="text-sm font-semibold text-gray-900">Contacts</h3>
+                <span className="text-xs text-gray-500">{contacts.length} / 10</span>
+              </div>
+              <form onSubmit={contactForm.handleSubmit(handleAddContact)} className="mt-3 rounded-xl bg-gray-50/80 p-3 sm:p-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="sm:col-span-2">
+                    <label htmlFor="contact-name" className="mb-1 block text-xs font-medium text-gray-600">Name <span className="text-red-500">*</span></label>
+                    <input id="contact-name" {...contactForm.register("name")} disabled={isAddingContact || contacts.length >= 10} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#006D77] focus:ring-2 focus:ring-[#006D77]/15 disabled:bg-gray-100" placeholder="Jane Smith" />
+                    {contactForm.formState.errors.name && <p className="mt-1 text-xs text-red-600">{contactForm.formState.errors.name.message}</p>}
+                  </div>
+                  <div>
+                    <label htmlFor="contact-role" className="mb-1 block text-xs font-medium text-gray-600">Role / Designation</label>
+                    <input id="contact-role" {...contactForm.register("role")} disabled={isAddingContact || contacts.length >= 10} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#006D77] focus:ring-2 focus:ring-[#006D77]/15 disabled:bg-gray-100" placeholder="Recruiter" />
+                    {contactForm.formState.errors.role && <p className="mt-1 text-xs text-red-600">{contactForm.formState.errors.role.message}</p>}
+                  </div>
+                  <div>
+                    <label htmlFor="contact-email" className="mb-1 block text-xs font-medium text-gray-600">Email</label>
+                    <input id="contact-email" type="email" {...contactForm.register("email")} disabled={isAddingContact || contacts.length >= 10} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#006D77] focus:ring-2 focus:ring-[#006D77]/15 disabled:bg-gray-100" placeholder="jane@example.com" />
+                    {contactForm.formState.errors.email && <p className="mt-1 text-xs text-red-600">{contactForm.formState.errors.email.message}</p>}
+                  </div>
+                  <div>
+                    <label htmlFor="contact-phone" className="mb-1 block text-xs font-medium text-gray-600">Phone</label>
+                    <input id="contact-phone" type="tel" {...contactForm.register("phone")} disabled={isAddingContact || contacts.length >= 10} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#006D77] focus:ring-2 focus:ring-[#006D77]/15 disabled:bg-gray-100" placeholder="Phone number" />
+                    {contactForm.formState.errors.phone && <p className="mt-1 text-xs text-red-600">{contactForm.formState.errors.phone.message}</p>}
+                  </div>
+                  <div>
+                    <label htmlFor="contact-linkedin" className="mb-1 block text-xs font-medium text-gray-600">LinkedIn URL</label>
+                    <input id="contact-linkedin" type="url" {...contactForm.register("linkedinUrl")} disabled={isAddingContact || contacts.length >= 10} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#006D77] focus:ring-2 focus:ring-[#006D77]/15 disabled:bg-gray-100" placeholder="https://www.linkedin.com/in/name" />
+                    {contactForm.formState.errors.linkedinUrl && <p className="mt-1 text-xs text-red-600">{contactForm.formState.errors.linkedinUrl.message}</p>}
+                  </div>
+                </div>
+                <div className="mt-3 flex items-center justify-between gap-3">
+                  {contacts.length >= 10 ? <p className="text-xs text-amber-700">This application has reached its 10-contact limit.</p> : <span />}
+                  <button type="submit" disabled={isAddingContact || contacts.length >= 10} className="rounded-lg bg-[#006D77] px-3 py-2 text-sm font-semibold text-white hover:bg-[#005860] disabled:cursor-not-allowed disabled:opacity-50">
+                    {isAddingContact ? "Adding…" : "Add contact"}
+                  </button>
+                </div>
+              </form>
+              {contacts.length === 0 ? (
+                <p className="mt-4 rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-500">No contacts yet.</p>
+              ) : (
+                <ul className="mt-4 space-y-3">
+                  {contacts.map((contact) => (
+                    <li key={contact._id} className="rounded-xl border border-gray-200 p-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-medium text-gray-800">{contact.name}</p>
+                          {contact.role && <p className="mt-0.5 text-sm text-gray-500">{contact.role}</p>}
+                          {contact.email && <a className="mt-2 block break-all text-sm text-[#006D77] hover:underline" href={`mailto:${contact.email}`}>{contact.email}</a>}
+                          {contact.phone && <a className="mt-1 block text-sm text-[#006D77] hover:underline" href={`tel:${contact.phone}`}>{contact.phone}</a>}
+                          {contact.linkedinUrl && <a className="mt-1 block break-all text-sm text-[#006D77] hover:underline" href={safeJobUrl(contact.linkedinUrl) ?? undefined} target="_blank" rel="noreferrer">LinkedIn profile</a>}
+                          {contact.notes?.trim() && <p className="mt-2 whitespace-pre-wrap text-sm text-gray-600">{contact.notes}</p>}
+                        </div>
+                        <button type="button" aria-label={`Delete ${contact.name}`} title="Delete contact" onClick={() => setConfirmation({ kind: "contact", id: contact._id })} disabled={isDeletingContact || isAddingContact} className="shrink-0 rounded-md p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50">
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="mt-7 border-t border-gray-100 pt-5" aria-labelledby="application-timeline-heading">
+              <h3 id="application-timeline-heading" className="mb-4 text-sm font-semibold text-gray-900">Timeline</h3>
+              {historyStatus === "failed" ? (
+                <div className="rounded-lg border border-red-100 bg-red-50/50 p-3" role="alert">
+                  <p className="text-sm text-red-700">{historyError?.message ?? "Could not load application history."}</p>
+                  <button type="button" onClick={() => { historyRequestStarted.current = false; void loadHistory(); }} className="mt-2 text-sm font-semibold text-[#006D77] hover:underline">Try again</button>
+                </div>
+              ) : !historyComplete || historyStatus !== "succeeded" || historyApplicationId !== applicationId ? (
+                <div className="flex items-center gap-2 py-3 text-sm text-gray-500" role="status"><LoaderCircle className="h-4 w-4 animate-spin text-[#006D77]" /> Loading timeline…</div>
+              ) : (
+                <ApplicationTimeline entries={timelineEntries} />
+              )}
+            </section>
             <section className="mt-8 border-t border-red-100 pt-5">
               <h3 className="text-sm font-semibold text-red-700">Danger zone</h3>
               <p className="mt-1 max-w-lg text-sm text-gray-500">Permanently remove this application and all of its stage history.</p>
@@ -392,6 +672,28 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
           busy={isDeleting}
           onCancel={() => setConfirmation(null)}
           onConfirm={handleDelete}
+        />
+      )}
+      {confirmation && typeof confirmation !== "string" && confirmation.kind === "note" && (
+        <ConfirmationDialog
+          title="Delete this note?"
+          description="This note will be permanently removed from the application."
+          confirmLabel="Delete Note"
+          destructive
+          busy={isDeletingNote}
+          onCancel={() => setConfirmation(null)}
+          onConfirm={() => handleDeleteNote(confirmation.id)}
+        />
+      )}
+      {confirmation && typeof confirmation !== "string" && confirmation.kind === "contact" && (
+        <ConfirmationDialog
+          title="Delete this contact?"
+          description="This contact will be permanently removed from the application."
+          confirmLabel="Delete Contact"
+          destructive
+          busy={isDeletingContact}
+          onCancel={() => setConfirmation(null)}
+          onConfirm={() => handleDeleteContact(confirmation.id)}
         />
       )}
     </div>

@@ -38,6 +38,20 @@ export interface ApplicationContact {
   phone?: string;
   linkedinUrl?: string;
   notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AddNoteRequest {
+  content: string;
+}
+
+export interface AddContactRequest {
+  name: string;
+  role?: string;
+  email?: string;
+  phone?: string;
+  linkedinUrl?: string;
 }
 
 export interface ApplicationOffer {
@@ -153,6 +167,9 @@ export type MoveApplicationStageResponse = ApiSuccess<MoveApplicationStageData>;
 export type ReorderApplicationsResponse = ApiSuccess<ReorderApplicationsData>;
 export type ArchiveOrRestoreApplicationResponse = ApiSuccess<ApplicationMutationData>;
 export type GetApplicationHistoryResponse = ApiSuccess<StageHistoryListData>;
+export type AddApplicationNoteResponse = ApiSuccess<{ note: ApplicationNote }>;
+export type AddApplicationContactResponse = ApiSuccess<{ contact: ApplicationContact }>;
+export type DeleteApplicationItemResponse = ApiSuccess<{ message: string }>;
 
 export interface ApiErrorResponse {
   success: false;

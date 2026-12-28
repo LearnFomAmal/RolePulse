@@ -2,8 +2,12 @@ import { Router } from "express";
 import { authenticate } from "../../middleware/authenticate.js";
 import { validateBody } from "../../middleware/validate.js";
 import {
+  addApplicationContact,
+  addApplicationNote,
   archiveApplication,
   createApplication,
+  deleteApplicationContact,
+  deleteApplicationNote,
   deleteApplication,
   getApplication,
   getApplicationHistory,
@@ -14,6 +18,8 @@ import {
   updateApplication,
 } from "./applications.controller.js";
 import {
+  createApplicationContactSchema,
+  createApplicationNoteSchema,
   createApplicationSchema,
   moveApplicationStageSchema,
   reorderApplicationsSchema,
@@ -29,6 +35,18 @@ router.put(
   validateBody(reorderApplicationsSchema),
   reorderApplications
 );
+router.post(
+  "/:id/notes",
+  validateBody(createApplicationNoteSchema),
+  addApplicationNote
+);
+router.delete("/:id/notes/:noteId", deleteApplicationNote);
+router.post(
+  "/:id/contacts",
+  validateBody(createApplicationContactSchema),
+  addApplicationContact
+);
+router.delete("/:id/contacts/:contactId", deleteApplicationContact);
 router.post("/", validateBody(createApplicationSchema), createApplication);
 router.get("/", listApplications);
 router.get("/:id/history", getApplicationHistory);

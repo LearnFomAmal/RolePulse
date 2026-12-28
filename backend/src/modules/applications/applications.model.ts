@@ -73,7 +73,7 @@ const contactSchema = new Schema(
     linkedinUrl: { type: String, trim: true },
     notes: { type: String, trim: true },
   },
-  { timestamps: false }
+  { timestamps: true }
 );
 
 const applicationSchema = new Schema<IApplication>(
