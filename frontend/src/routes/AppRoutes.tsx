@@ -16,6 +16,7 @@ import VerifyResetOtpPage from "../pages/auth/VerifyResetOtpPage";
 import ResetPasswordPage from "../pages/auth/ResetPasswordPage";
 
 import SettingsPage from "../pages/SettingsPage";
+import ApplicationsPage from "../pages/ApplicationsPage";
 
 import PublicRoute from "./PublicRoute";
 import ProtectedRoute from "./ProtectedRoute";
@@ -41,6 +42,7 @@ function AppRoutes() {
           <Route element={<AppLayout />}>
             <Route path="/" element={<Navigate to="/settings" replace />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/applications" element={<ApplicationsPage />} />
           </Route>
         </Route>
 
