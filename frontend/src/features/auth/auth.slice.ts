@@ -12,6 +12,7 @@ import {
  logoutThunk,
  getCurrentUserThunk,
 } from "./auth.thunks";
+import { updateSettingsThunk } from "../settings/settings.thunks";
 
 interface AuthState {
   user: AuthUser | null;
@@ -39,6 +40,14 @@ const authSlice = createSlice({
     clearAuthError: (state) => {
       state.error = null;
     },
+    clearSession: (state) => {
+  state.user = null;
+  state.isAuthenticated = false;
+  state.isCheckingAuth = false;
+  state.isLoading = false;
+  state.error = null;
+  state.authCheckError = null;
+},
   },
 
   extraReducers: (builder) => {
@@ -72,7 +81,7 @@ const authSlice = createSlice({
   state.error = null;
 
 })
-.addCase(registerThunk.fulfilled, (state, action) => {
+.addCase(registerThunk.fulfilled, (state) => {
   state.isLoading = false;
   state.user = null;
   state.error = null;
@@ -205,10 +214,19 @@ const authSlice = createSlice({
 
   state.authCheckError =
     error?.message ?? "Unable to verify your session.";
-});
+})
+
+.addCase(updateSettingsThunk.fulfilled, (state, action) => {
+  if (state.user) {
+    state.user = {
+      ...state.user,
+      ...action.payload.data.user,
+    };
+  }
+})
   },
 });
 
-export const { clearAuthError } = authSlice.actions;
+export const { clearAuthError, clearSession } = authSlice.actions;
 
 export default authSlice.reducer;

@@ -6,6 +6,7 @@ import {
 } from "react-router";
 
 import AuthLayout from "../layouts/AuthLayout";
+import AppLayout from "../layouts/AppLayout";
 
 import LoginPage from "../pages/auth/LoginPage";
 import RegisterPage from "../pages/auth/RegisterPage";
@@ -14,7 +15,7 @@ import ForgotPasswordPage from "../pages/auth/ForgotPasswordPage";
 import VerifyResetOtpPage from "../pages/auth/VerifyResetOtpPage";
 import ResetPasswordPage from "../pages/auth/ResetPasswordPage";
 
-import EntryPage from "../pages/EntryPage";
+import SettingsPage from "../pages/SettingsPage";
 
 import PublicRoute from "./PublicRoute";
 import ProtectedRoute from "./ProtectedRoute";
@@ -37,7 +38,10 @@ function AppRoutes() {
 
         {/* Protected routes */}
         <Route element={<ProtectedRoute />}>
-          <Route path="/" element={<EntryPage />} />
+          <Route element={<AppLayout />}>
+            <Route path="/" element={<Navigate to="/settings" replace />} />
+            <Route path="/settings" element={<SettingsPage />} />
+          </Route>
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

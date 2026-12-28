@@ -22,7 +22,7 @@ import type {
 } from "./auth.validation.js";
 
 
-const SALT_ROUNDS = 12;
+ export const SALT_ROUNDS = 12;
 
 export const registerUser = async (
   input: RegisterInput

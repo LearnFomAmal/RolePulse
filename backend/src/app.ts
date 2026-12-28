@@ -1,8 +1,7 @@
 import express from "express";
 import cookieParser from "cookie-parser";
 import cors from "cors";
-import healthRoutes from "./routes/health.routes.js";
-import authRoutes from "./modules/auth/auth.routes.js";
+import routes from "./routes/index.routes.js";
 
 const app = express();
 app.use(cors({
@@ -12,7 +11,6 @@ app.use(cors({
 app.use(express.json());
 app.use(cookieParser());
 
-app.use("/api/v1", healthRoutes);
-app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/", routes);
 
 export default app;
