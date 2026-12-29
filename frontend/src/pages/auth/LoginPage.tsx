@@ -39,7 +39,7 @@ function LoginPage() {
 
   if (loginThunk.fulfilled.match(result)) {
     toast.success("Login successful.");
-    navigate("/", { replace: true });
+    navigate("/dashboard", { replace: true });
   }
 };
 

@@ -27,9 +27,10 @@ const elapsedLabel = (elapsedMs: number): string => {
 interface FollowUpSuggestionsProps {
   applications: Application[];
   onSelectApplication: (applicationId: string) => void;
+  maxItems?: number;
 }
 
-function FollowUpSuggestions({ applications, onSelectApplication }: FollowUpSuggestionsProps) {
+function FollowUpSuggestions({ applications, onSelectApplication, maxItems }: FollowUpSuggestionsProps) {
   const [now, setNow] = useState(() => Date.now());
   const suggestions = useMemo(() => applications
     .flatMap((application) => {
@@ -41,6 +42,7 @@ function FollowUpSuggestions({ applications, onSelectApplication }: FollowUpSugg
       return [{ application, stageChangedAt, elapsedMs }];
     })
     .sort((left, right) => left.stageChangedAt - right.stageChangedAt), [applications, now]);
+  const visibleSuggestions = maxItems === undefined ? suggestions : suggestions.slice(0, maxItems);
 
   const nextEligibilityAt = useMemo(() => {
     let next = Number.POSITIVE_INFINITY;
@@ -73,7 +75,7 @@ function FollowUpSuggestions({ applications, onSelectApplication }: FollowUpSugg
         <p className="rounded-xl border border-dashed border-[#C9DEDF] bg-white px-4 py-5 text-center text-sm text-gray-500">No applications are ready for a follow-up yet.</p>
       ) : (
         <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-          {suggestions.map(({ application, elapsedMs }) => (
+          {visibleSuggestions.map(({ application, elapsedMs }) => (
             <li key={application._id} className="flex min-w-0 flex-col rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-gray-900" title={application.jobTitle}>{application.jobTitle}</p>
@@ -91,6 +93,7 @@ function FollowUpSuggestions({ applications, onSelectApplication }: FollowUpSugg
           ))}
         </ul>
       )}
+      {maxItems !== undefined && suggestions.length > maxItems && <p className="mt-3 text-xs text-gray-500">Showing the {maxItems} oldest suggestions.</p>}
     </section>
   );
 }

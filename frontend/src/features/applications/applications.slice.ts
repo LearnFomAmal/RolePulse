@@ -1,4 +1,6 @@
 import { createSlice } from "@reduxjs/toolkit";
+import { clearSession } from "../auth/auth.slice";
+import { getCurrentUserThunk, loginThunk, logoutThunk } from "../auth/auth.thunks";
 import type {
   Application,
   ApplicationsApiError,
@@ -236,6 +238,13 @@ const applicationsSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
+      .addCase(clearSession, () => initialState)
+      .addCase(loginThunk.fulfilled, () => initialState)
+      .addCase(logoutThunk.fulfilled, () => initialState)
+      .addCase(getCurrentUserThunk.fulfilled, () => initialState)
+      .addCase(getCurrentUserThunk.rejected, (_state, action) => {
+        if (action.payload?.status === 401 || action.payload?.status === 403) return initialState;
+      })
       .addCase(fetchApplicationsThunk.pending, (state) => {
         state.listStatus = "loading";
         state.listError = null;

@@ -19,6 +19,7 @@ import SettingsPage from "../pages/SettingsPage";
 import ApplicationsPage from "../pages/ApplicationsPage";
 import ResumesPage from "../pages/ResumesPage";
 import CalendarPage from "../pages/CalendarPage";
+import DashboardPage from "../pages/DashboardPage";
 
 import PublicRoute from "./PublicRoute";
 import ProtectedRoute from "./ProtectedRoute";
@@ -42,7 +43,8 @@ function AppRoutes() {
         {/* Protected routes */}
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
-            <Route path="/" element={<Navigate to="/settings" replace />} />
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/applications" element={<ApplicationsPage />} />
             <Route path="/resumes" element={<ResumesPage />} />

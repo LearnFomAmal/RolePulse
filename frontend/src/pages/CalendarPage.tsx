@@ -4,6 +4,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, Clock3, LoaderCircle, RefreshC
 import { useAppDispatch, useAppSelector } from "../app/hooks";
 import { fetchCalendarEventsThunk } from "../features/events/events.thunks";
 import type { Event, EventStatus } from "../features/events/events.types";
+import { selectUpcomingEvents, selectUpcomingReminders } from "../features/events/events.selectors";
 import { formatDateTime, getCalendarDateKey } from "../utils/dateTime";
 
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -30,8 +31,6 @@ const statusDotClass: Record<EventStatus, string> = {
   completed: "bg-emerald-500",
   cancelled: "bg-gray-400",
 };
-
-interface ReminderItem { event: Event; remindAt: string }
 
 function CalendarPage() {
   const dispatch = useAppDispatch();
@@ -79,32 +78,8 @@ function CalendarPage() {
   }, [calendarItems, timezone]);
 
   const selectedEvents = eventsByDate.get(selectedDate) ?? [];
-  const upcomingEvents = useMemo(() => {
-    const now = Date.now();
-    const end = now + 7 * 24 * 60 * 60 * 1000;
-    return calendarItems
-      .filter((event) => event.status === "scheduled")
-      .filter((event) => {
-        const scheduledAt = new Date(event.scheduledAt).getTime();
-        return Number.isFinite(scheduledAt) && scheduledAt >= now && scheduledAt <= end;
-      })
-      .sort((left, right) => left.scheduledAt.localeCompare(right.scheduledAt));
-  }, [calendarItems]);
-
-  const upcomingReminders = useMemo(() => {
-    const now = Date.now();
-    const end = now + 7 * 24 * 60 * 60 * 1000;
-    const reminders: ReminderItem[] = [];
-    for (const event of calendarItems) {
-      for (const reminder of event.reminders ?? []) {
-        const remindAt = new Date(reminder.remindAt).getTime();
-        if (reminder.sentAt === null && Number.isFinite(remindAt) && remindAt >= now && remindAt <= end) {
-          reminders.push({ event, remindAt: reminder.remindAt });
-        }
-      }
-    }
-    return reminders.sort((left, right) => left.remindAt.localeCompare(right.remindAt));
-  }, [calendarItems]);
+  const upcomingEvents = useMemo(() => selectUpcomingEvents(calendarItems), [calendarItems]);
+  const upcomingReminders = useMemo(() => selectUpcomingReminders(calendarItems), [calendarItems]);
 
   const applicationLabels = useMemo(() => new Map(applications.map((application) => [application._id, `${application.company} · ${application.jobTitle}`])), [applications]);
   const monthLabel = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: "UTC" }).format(dateFromKey(`${visibleMonth}-01`));
