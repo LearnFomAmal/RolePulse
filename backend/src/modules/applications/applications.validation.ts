@@ -227,6 +227,15 @@ export const applicationIdSchema = z
   .regex(/^[\da-fA-F]{24}$/, "Invalid application ID.")
   .transform((value) => new Types.ObjectId(value));
 
+export const linkApplicationResumeSchema = z
+  .object({
+    resumeId: objectIdSchema
+      .transform((value) => new Types.ObjectId(value))
+      .nullable(),
+  })
+  .strict();
+export type LinkApplicationResumeInput = z.infer<typeof linkApplicationResumeSchema>;
+
 export const embeddedApplicationItemIdSchema = z
   .string()
   .regex(/^[\da-fA-F]{24}$/, "Invalid embedded item ID.")

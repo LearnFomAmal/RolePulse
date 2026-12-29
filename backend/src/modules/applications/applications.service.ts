@@ -1,5 +1,6 @@
 import mongoose, { Types, type ClientSession } from "mongoose";
 import Application from "./applications.model.js";
+import Resume from "../resumes/resumes.model.js";
 import type { ApplicationDocument } from "./applications.model.js";
 import ApplicationStageHistory from "./application-stage-history.model.js";
 import {
@@ -24,6 +25,7 @@ import type {
   ListApplicationsQuery,
   MoveApplicationStageInput,
   ReorderApplicationsInput,
+  LinkApplicationResumeInput,
   UpdateApplicationInput,
 } from "./applications.validation.js";
 import {
@@ -147,6 +149,38 @@ const withRequiredTransaction = async <T>(
     throw error;
   } finally {
     await session.endSession();
+  }
+};
+
+const lockActiveResumeForUser = async (
+  userId: Types.ObjectId,
+  resumeId: Types.ObjectId,
+  session: ClientSession
+): Promise<void> => {
+  const resume = await Resume.findOne({ _id: resumeId, userId, archivedAt: null }).session(session);
+  if (!resume) {
+    const ownedResume = await Resume.exists({ _id: resumeId, userId }).session(session);
+    if (!ownedResume) {
+      throw new ApplicationServiceError("Resume not found.", 404, "RESUME_NOT_FOUND");
+    }
+    throw new ApplicationServiceError(
+      "Archived resumes cannot be linked to applications.",
+      409,
+      "RESUME_ARCHIVED"
+    );
+  }
+
+  const locked = await Resume.updateOne(
+    { _id: resumeId, userId, archivedAt: null },
+    { $inc: { __v: 1 } },
+    { session }
+  );
+  if (locked.matchedCount !== 1) {
+    throw new ApplicationServiceError(
+      "Resume changed while it was being linked. Try again.",
+      409,
+      "RESUME_UPDATE_CONFLICT"
+    );
   }
 };
 
@@ -278,6 +312,9 @@ export const createApplication = async (
 
   await ensureApplicationBoard(userId);
   return withRequiredTransaction(async (session) => {
+    if (input.resumeId) {
+      await lockActiveResumeForUser(userId, new Types.ObjectId(input.resumeId), session);
+    }
     const boardVersion = await incrementApplicationBoardVersion(userId, session);
     if (boardVersion === null) {
       throw new Error("Application board record is unavailable.");
@@ -676,16 +713,47 @@ export const updateApplication = async (
     throw new ApplicationServiceError("Maximum salary cannot be lower than minimum salary.", 400, "INVALID_SALARY_RANGE");
   }
 
+  if (input.resumeId !== undefined) {
+    return withRequiredTransaction(async (session) => {
+      const current = await Application.findOne({ _id: applicationId, userId }).session(session);
+      if (!current) {
+        throw new ApplicationServiceError("Application not found.", 404, "APPLICATION_NOT_FOUND");
+      }
+      if (current.archivedAt) {
+        throw new ApplicationServiceError("Restore the application before editing it.", 409, "APPLICATION_ARCHIVED");
+      }
+
+      const resumeId = input.resumeId ? new Types.ObjectId(input.resumeId) : null;
+      if (resumeId) await lockActiveResumeForUser(userId, resumeId, session);
+      const { offer, resumeId: _resumeId, ...ordinaryFields } = input;
+      for (const [field, value] of Object.entries(ordinaryFields)) current.set(field, value);
+      current.resumeId = resumeId;
+      if (offer === null) {
+        current.set("offer", undefined);
+      } else if (offer) {
+        const currentOffer = current.get("offer") as
+          | { toObject?: () => Record<string, unknown> }
+          | undefined;
+        const currentOfferData = currentOffer?.toObject?.() ?? {};
+        current.set("offer", { ...currentOfferData, ...offer });
+      }
+
+      assertEmbeddedLimits(current);
+      await current.save({ session });
+      const duplicateCandidates = await findDuplicateCandidates(
+        userId,
+        current.company,
+        current.jobTitle,
+        current._id,
+        session
+      );
+      return { application: current, duplicateCandidates };
+    });
+  }
+
   const { offer, ...ordinaryFields } = input;
   for (const [field, value] of Object.entries(ordinaryFields)) {
-    if (field === "resumeId") {
-      application.set(
-        field,
-        typeof value === "string" && value ? new Types.ObjectId(value) : null
-      );
-    } else {
-      application.set(field, value);
-    }
+    application.set(field, value);
   }
   if (offer === null) {
     application.set("offer", undefined);
@@ -707,6 +775,26 @@ export const updateApplication = async (
     application._id
   );
   return { application, duplicateCandidates };
+};
+
+export const linkApplicationResume = async (
+  userIdValue: string,
+  applicationId: Types.ObjectId,
+  input: LinkApplicationResumeInput
+): Promise<ApplicationDocument> => {
+  const userId = new Types.ObjectId(userIdValue);
+  return withRequiredTransaction(async (session) => {
+    const application = await Application.findOne({ _id: applicationId, userId }).session(session);
+    if (!application) {
+      throw new ApplicationServiceError("Application not found.", 404, "APPLICATION_NOT_FOUND");
+    }
+
+    if (input.resumeId) await lockActiveResumeForUser(userId, input.resumeId, session);
+
+    application.resumeId = input.resumeId;
+    await application.save({ session });
+    return application;
+  });
 };
 
 export const moveApplicationStage = async (

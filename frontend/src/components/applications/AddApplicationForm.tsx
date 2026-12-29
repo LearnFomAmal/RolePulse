@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "react-hot-toast";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
@@ -7,6 +8,8 @@ import type { Application, ApplicationStage, CreateApplicationPayload } from "..
 import { applicationFormSchema } from "../../features/applications/applications.schemas";
 import type { ApplicationFormInput, ApplicationFormValues } from "../../features/applications/applications.schemas";
 import { createApplicationThunk, updateApplicationThunk } from "../../features/applications/applications.thunks";
+import { fetchResumeThunk, fetchResumesThunk } from "../../features/resumes/resumes.thunks";
+import type { ResumeMetadata } from "../../features/resumes/resumes.types";
 
 interface AddApplicationFormProps {
   application?: Application;
@@ -36,6 +39,7 @@ const toPayload = (
   jobDescription: keepEmptyText
     ? values.jobDescription?.trim() ?? ""
     : optionalText(values.jobDescription),
+  resumeId: values.resumeId ?? null,
 });
 
 function AddApplicationForm({
@@ -50,6 +54,9 @@ function AddApplicationForm({
       ? state.applications.mutations.update.status === "loading"
       : state.applications.mutations.create.status === "loading"
   );
+  const resumes = useAppSelector((state) => state.resumes.items);
+  const resumeListStatus = useAppSelector((state) => state.resumes.listStatus);
+  const [linkedResume, setLinkedResume] = useState<ResumeMetadata | null>(null);
   const form = useForm<ApplicationFormInput, unknown, ApplicationFormValues>({
     resolver: zodResolver(applicationFormSchema),
     defaultValues: {
@@ -65,15 +72,44 @@ function AddApplicationForm({
       salaryCurrency: application?.salaryCurrency ?? "",
       experienceYearsMin: application?.experienceYearsMin,
       jobDescription: application?.jobDescription ?? "",
+      resumeId: application?.resumeId ?? "",
     },
   });
   const errors = form.formState.errors;
+
+  useEffect(() => {
+    if (resumeListStatus === "idle" || resumeListStatus === "failed") {
+      void dispatch(fetchResumesThunk());
+    }
+  }, [dispatch, resumeListStatus]);
+
+  useEffect(() => {
+    const resumeId = application?.resumeId;
+    if (!resumeId) {
+      setLinkedResume(null);
+      return;
+    }
+    const activeResume = resumes.find((resume) => resume._id === resumeId);
+    if (activeResume) {
+      setLinkedResume(activeResume);
+      return;
+    }
+    if (resumeListStatus === "idle" || resumeListStatus === "loading") return;
+    let cancelled = false;
+    void dispatch(fetchResumeThunk(resumeId)).unwrap()
+      .then((resume) => { if (!cancelled) setLinkedResume(resume); })
+      .catch(() => { if (!cancelled) setLinkedResume(null); });
+    return () => { cancelled = true; };
+  }, [application?.resumeId, dispatch, resumeListStatus, resumes]);
 
   const submit = async (values: ApplicationFormValues) => {
     try {
       if (application) {
         const payload = toPayload(values, true);
         const { stage: _stage, ...updatePayload } = payload;
+        // An archived resume may remain linked to an existing application. Do not
+        // re-send an unchanged archived ID through the ordinary update validator.
+        if (updatePayload.resumeId === application.resumeId) delete updatePayload.resumeId;
         await dispatch(
           updateApplicationThunk({
             id: application._id,
@@ -145,6 +181,26 @@ function AddApplicationForm({
             </select>
           </div>
         )}
+        <div className="space-y-2 sm:col-span-2">
+          <label htmlFor="application-resume" className="block text-sm font-medium text-[#042129]">Resume</label>
+          <select
+            id="application-resume"
+            className="w-full rounded-lg border border-[#CBD5D7] bg-white px-4 py-3 text-sm text-[#042129] outline-none focus:border-[#006D77] focus:ring-2 focus:ring-[#006D77]/20"
+            {...form.register("resumeId")}
+          >
+            <option value="">No resume linked</option>
+            {application?.resumeId && !resumes.some((resume) => resume._id === application.resumeId) && (
+              <option value={application.resumeId}>
+                {linkedResume?.title ?? "Current linked resume"}{linkedResume?.archivedAt ? " (archived)" : ""}
+              </option>
+            )}
+            {resumes.map((resume) => <option key={resume._id} value={resume._id}>{resume.title}</option>)}
+          </select>
+          {application?.resumeId && linkedResume?.archivedAt && (
+            <p className="text-xs text-amber-700">This resume is archived. Keep it linked, unlink it, or choose an active resume.</p>
+          )}
+          {resumeListStatus === "failed" && <p className="text-xs text-gray-500">Could not load active resumes. You can still save the application.</p>}
+        </div>
         <Input
           id="application-job-link"
           label="Job link"

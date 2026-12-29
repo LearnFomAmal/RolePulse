@@ -11,6 +11,7 @@ import {
   deleteApplication as deleteApplicationService,
   getApplication as getApplicationService,
   getApplicationHistory as getApplicationHistoryService,
+  linkApplicationResume as linkApplicationResumeService,
   listApplications as listApplicationsService,
   moveApplicationStage as moveApplicationStageService,
   reorderApplications as reorderApplicationsService,
@@ -354,6 +355,21 @@ export const deleteApplicationContact: RequestHandler = async (req, res) => {
       success: true,
       data: { message: "Application contact deleted." },
     });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+export const linkApplicationResume: RequestHandler = async (req, res) => {
+  const userId = getUserId(req);
+  if (!userId) {
+    return res.status(401).json({ success: false, message: "Authentication required." });
+  }
+  const applicationId = getApplicationId(req, res);
+  if (!applicationId) return;
+  try {
+    const application = await linkApplicationResumeService(userId, applicationId, req.body);
+    return res.status(200).json({ success: true, data: { application } });
   } catch (error) {
     return handleError(res, error);
   }

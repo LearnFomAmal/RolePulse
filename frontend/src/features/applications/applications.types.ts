@@ -230,6 +230,10 @@ export interface UpdateApplicationPayload {
   offer?: Partial<ApplicationOffer> | null;
 }
 
+export interface LinkApplicationResumeRequest {
+  resumeId: string | null;
+}
+
 export interface MoveApplicationStagePayload {
   toStage: ApplicationStage;
   expectedVersion: number;

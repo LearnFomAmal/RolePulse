@@ -22,6 +22,7 @@ import {
   restoreApplicationThunk,
   updateApplicationThunk,
 } from "./applications.thunks";
+import { linkApplicationResumeThunk } from "../resumes/resumes.thunks";
 
 export type RequestStatus = "idle" | "loading" | "succeeded" | "failed";
 export type ApplicationMutation =
@@ -35,7 +36,8 @@ export type ApplicationMutation =
   | "addNote"
   | "deleteNote"
   | "addContact"
-  | "deleteContact";
+  | "deleteContact"
+  | "linkResume";
 
 interface MutationRequest {
   status: RequestStatus;
@@ -100,6 +102,7 @@ const initialState: ApplicationsState = {
     deleteNote: idleMutation(),
     addContact: idleMutation(),
     deleteContact: idleMutation(),
+    linkResume: idleMutation(),
   },
 };
 
@@ -478,6 +481,20 @@ const applicationsSlice = createSlice({
       })
       .addCase(deleteApplicationContactThunk.rejected, (state, action) => {
         rejectMutation(state, "deleteContact", action.payload);
+      })
+      .addCase(linkApplicationResumeThunk.pending, (state) => {
+        state.mutations.linkResume = { status: "loading", error: null };
+      })
+      .addCase(linkApplicationResumeThunk.fulfilled, (state, action) => {
+        const index = state.items.findIndex((item) => item._id === action.payload._id);
+        if (index !== -1) state.items[index] = action.payload;
+        if (state.selectedApplication?._id === action.payload._id) {
+          state.selectedApplication = action.payload;
+        }
+        completeMutation(state, "linkResume");
+      })
+      .addCase(linkApplicationResumeThunk.rejected, (state, action) => {
+        rejectMutation(state, "linkResume", action.payload);
       });
   },
 });

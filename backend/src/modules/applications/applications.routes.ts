@@ -11,6 +11,7 @@ import {
   deleteApplication,
   getApplication,
   getApplicationHistory,
+  linkApplicationResume,
   listApplications,
   moveApplicationStage,
   reorderApplications,
@@ -21,6 +22,7 @@ import {
   createApplicationContactSchema,
   createApplicationNoteSchema,
   createApplicationSchema,
+  linkApplicationResumeSchema,
   moveApplicationStageSchema,
   reorderApplicationsSchema,
   updateApplicationSchema,
@@ -55,6 +57,11 @@ router.patch(
   "/:id/stage",
   validateBody(moveApplicationStageSchema),
   moveApplicationStage
+);
+router.patch(
+  "/:id/resume",
+  validateBody(linkApplicationResumeSchema),
+  linkApplicationResume
 );
 router.patch("/:id", validateBody(updateApplicationSchema), updateApplication);
 router.patch("/:id/archive", archiveApplication);

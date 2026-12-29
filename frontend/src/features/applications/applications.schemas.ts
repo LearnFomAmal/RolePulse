@@ -33,6 +33,7 @@ export const applicationFormSchema = z
       .transform((value) => (value === "" ? undefined : value.toUpperCase())),
     experienceYearsMin: z.number().nonnegative().optional(),
     jobDescription: z.string().max(50_000).optional(),
+    resumeId: z.string().optional().transform((value) => value || null),
   })
   .superRefine((value, context) => {
     if (

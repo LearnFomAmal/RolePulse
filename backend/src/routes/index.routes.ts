@@ -6,10 +6,12 @@ const router = Router();
 import authRoutes from "../modules/auth/auth.routes.js";
 import usersRoutes from "../modules/users/users.routes.js";
 import applicationsRoutes from "../modules/applications/applications.routes.js";
+import resumesRoutes from "../modules/resumes/resumes.routes.js";
 
 
 router.use("/auth", authRoutes);
 router.use("/users", usersRoutes);
 router.use("/applications", applicationsRoutes);
+router.use("/resumes", resumesRoutes);
 
 export default router;

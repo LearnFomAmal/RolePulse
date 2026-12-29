@@ -9,6 +9,9 @@ import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { clearApplicationHistory, clearSelectedApplication } from "../../features/applications/applications.slice";
 import { addApplicationContactThunk, addApplicationNoteThunk, archiveApplicationThunk, deleteApplicationContactThunk, deleteApplicationNoteThunk, deleteApplicationThunk, fetchApplicationHistoryThunk, fetchApplicationThunk, fetchApplicationsThunk } from "../../features/applications/applications.thunks";
 import type { AddContactRequest, ApplicationStage } from "../../features/applications/applications.types";
+import { downloadResumeThunk, fetchResumeThunk, fetchResumesThunk, linkApplicationResumeThunk } from "../../features/resumes/resumes.thunks";
+import { clearResumeDownload } from "../../features/resumes/resumes.slice";
+import type { ResumeMetadata } from "../../features/resumes/resumes.types";
 import AddApplicationForm from "./AddApplicationForm";
 import ConfirmationDialog from "./ConfirmationDialog";
 
@@ -152,10 +155,17 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
   const [editing, setEditing] = useState(false);
   const [confirmation, setConfirmation] = useState<PanelConfirmation>(null);
   const [noteDraft, setNoteDraft] = useState("");
+  const [resumeChoice, setResumeChoice] = useState("");
+  const [linkedResumeDetails, setLinkedResumeDetails] = useState<{ id: string; resume: ResumeMetadata } | null>(null);
   const [historyComplete, setHistoryComplete] = useState(false);
   const detailStatus = useAppSelector((state) => state.applications.detailStatus);
   const detailError = useAppSelector((state) => state.applications.detailError);
   const selectedApplication = useAppSelector((state) => state.applications.selectedApplication);
+  const application = selectedApplication?._id === applicationId ? selectedApplication : null;
+  const activeResumes = useAppSelector((state) => state.resumes.items);
+  const resumeListStatus = useAppSelector((state) => state.resumes.listStatus);
+  const isDownloadingResume = useAppSelector((state) => state.resumes.downloadStatus === "loading");
+  const isLinkingResume = useAppSelector((state) => state.applications.mutations.linkResume.status === "loading");
   const historyItems = useAppSelector((state) => state.applications.historyItems);
   const historyApplicationId = useAppSelector((state) => state.applications.historyApplicationId);
   const historyStatus = useAppSelector((state) => state.applications.historyStatus);
@@ -166,10 +176,31 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
   const isDeletingNote = useAppSelector((state) => state.applications.mutations.deleteNote.status === "loading");
   const isAddingContact = useAppSelector((state) => state.applications.mutations.addContact.status === "loading");
   const isDeletingContact = useAppSelector((state) => state.applications.mutations.deleteContact.status === "loading");
+  const activeLinkedResume = activeResumes.find((resume) => resume._id === application?.resumeId);
+  const linkedResume = activeLinkedResume ?? (linkedResumeDetails && linkedResumeDetails.id === application?.resumeId ? linkedResumeDetails.resume : null);
   const contactForm = useForm<ContactFormInput, unknown, ContactFormValues>({
     resolver: zodResolver(contactFormSchema),
     defaultValues: { name: "", role: "", email: "", phone: "", linkedinUrl: "" },
   });
+
+  useEffect(() => {
+    if (resumeListStatus === "idle") void dispatch(fetchResumesThunk());
+  }, [dispatch, resumeListStatus]);
+
+  useEffect(() => {
+    const resumeId = application?.resumeId;
+    setResumeChoice(resumeId ?? "");
+    if (!resumeId || activeResumes.some((resume) => resume._id === resumeId)) {
+      setLinkedResumeDetails(null);
+      return;
+    }
+    if (resumeListStatus === "idle" || resumeListStatus === "loading") return;
+    let cancelled = false;
+    void dispatch(fetchResumeThunk(resumeId)).unwrap()
+      .then((resume) => { if (!cancelled) setLinkedResumeDetails({ id: resumeId, resume }); })
+      .catch(() => { if (!cancelled) setLinkedResumeDetails(null); });
+    return () => { cancelled = true; };
+  }, [activeResumes, application?._id, application?.resumeId, dispatch, resumeListStatus]);
 
   const loadDetails = useCallback(() => {
     requestStarted.current = true;
@@ -335,7 +366,57 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
     }
   };
 
-  const application = selectedApplication?._id === applicationId ? selectedApplication : null;
+  const handleResumeLink = async () => {
+    if (!application || !resumeChoice || isLinkingResume) return;
+    try {
+      await dispatch(linkApplicationResumeThunk({
+        applicationId,
+        payload: { resumeId: resumeChoice },
+      })).unwrap();
+      toast.success("Resume linked to application.");
+    } catch (error) {
+      toast.error(
+        typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+          ? error.message
+          : "Could not link this resume. Please try again."
+      );
+    }
+  };
+
+  const handleResumeUnlink = async () => {
+    if (!application || !application.resumeId || isLinkingResume) return;
+    try {
+      await dispatch(linkApplicationResumeThunk({
+        applicationId,
+        payload: { resumeId: null },
+      })).unwrap();
+      setLinkedResumeDetails(null);
+      toast.success("Resume unlinked from application.");
+    } catch (error) {
+      toast.error(
+        typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+          ? error.message
+          : "Could not unlink this resume. Please try again."
+      );
+    }
+  };
+
+  const handleLinkedResumeDownload = async () => {
+    if (!application?.resumeId || isDownloadingResume) return;
+    try {
+      const result = await dispatch(downloadResumeThunk(application.resumeId)).unwrap();
+      window.open(result.download.url, "_blank", "noopener,noreferrer");
+    } catch (error) {
+      toast.error(
+        typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+          ? error.message
+          : "Could not prepare this resume download."
+      );
+    } finally {
+      dispatch(clearResumeDownload());
+    }
+  };
+
   const salary = application && (application.salaryMin !== undefined || application.salaryMax !== undefined)
     ? `${application.salaryMin !== undefined ? formatMoney(application.salaryMin, application.salaryCurrency) : ""}${application.salaryMin !== undefined && application.salaryMax !== undefined ? " - " : ""}${application.salaryMax !== undefined ? formatMoney(application.salaryMax, application.salaryCurrency) : ""} / year`
     : null;
@@ -497,6 +578,45 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
                 </dl>
               </section>
             )}
+
+            <section className="mt-7 border-t border-gray-100 pt-5" aria-labelledby="application-resume-heading">
+              <h3 id="application-resume-heading" className="text-sm font-semibold text-gray-900">Resume</h3>
+              {application.resumeId ? (
+                <div className="mt-3 rounded-xl border border-gray-200 bg-gray-50/70 p-4">
+                  <p className="truncate text-sm font-semibold text-gray-800">{linkedResume?.title ?? "Linked resume"}</p>
+                  <p className="mt-1 truncate text-xs text-gray-500">{linkedResume?.originalName ?? "Resume details loading…"}</p>
+                  {linkedResume?.archivedAt && <p className="mt-2 text-xs font-medium text-amber-700">Archived resume — existing link retained</p>}
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => void handleLinkedResumeDownload()} disabled={isDownloadingResume} className="inline-flex items-center gap-1.5 rounded-lg bg-[#006D77] px-3 py-2 text-sm font-semibold text-white hover:bg-[#005860] disabled:opacity-50">
+                      {isDownloadingResume ? <LoaderCircle size={14} className="animate-spin" /> : <ExternalLink size={14} />}
+                      Download
+                    </button>
+                    <button type="button" onClick={() => void handleResumeUnlink()} disabled={isLinkingResume} className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-white disabled:opacity-50">
+                      {isLinkingResume ? "Saving…" : "Unlink"}
+                    </button>
+                  </div>
+                </div>
+              ) : <p className="mt-2 text-sm text-gray-500">No resume linked.</p>}
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                <select
+                  aria-label="Choose an active resume"
+                  value={resumeChoice}
+                  onChange={(event) => setResumeChoice(event.target.value)}
+                  disabled={isLinkingResume || resumeListStatus === "loading"}
+                  className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none focus:border-[#006D77] focus:ring-2 focus:ring-[#006D77]/15 disabled:bg-gray-50"
+                >
+                  <option value="">Select an active resume</option>
+                  {application.resumeId && !activeResumes.some((resume) => resume._id === application.resumeId) && (
+                    <option value={application.resumeId}>{linkedResume?.title ?? "Current linked resume"}{linkedResume?.archivedAt ? " (archived)" : ""}</option>
+                  )}
+                  {activeResumes.map((resume) => <option key={resume._id} value={resume._id}>{resume.title}</option>)}
+                </select>
+                <button type="button" onClick={() => void handleResumeLink()} disabled={!resumeChoice || resumeChoice === application.resumeId || isLinkingResume} className="rounded-lg border border-[#B9D4D5] px-3 py-2.5 text-sm font-semibold text-[#006D77] hover:bg-[#E6F1F1] disabled:cursor-not-allowed disabled:opacity-50">
+                  {isLinkingResume ? "Saving…" : "Link resume"}
+                </button>
+              </div>
+              {resumeListStatus === "failed" && <p className="mt-2 text-xs text-gray-500">Could not load active resumes. Try again from the Resume Library.</p>}
+            </section>
 
             <section className="mt-7 border-t border-gray-100 pt-5" aria-labelledby="application-notes-heading">
               <div className="flex items-center justify-between gap-3">
