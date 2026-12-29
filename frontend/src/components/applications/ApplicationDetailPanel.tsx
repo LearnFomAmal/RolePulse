@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { AlertCircle, Archive, ArrowLeft, ExternalLink, LoaderCircle, Pencil, RefreshCw, Trash2, X } from "lucide-react";
+import { AlertCircle, Archive, ArrowLeft, ExternalLink, LoaderCircle, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { clearApplicationHistory, clearSelectedApplication } from "../../features/applications/applications.slice";
@@ -12,8 +12,13 @@ import type { AddContactRequest, ApplicationStage } from "../../features/applica
 import { downloadResumeThunk, fetchResumeThunk, fetchResumesThunk, linkApplicationResumeThunk } from "../../features/resumes/resumes.thunks";
 import { clearResumeDownload } from "../../features/resumes/resumes.slice";
 import type { ResumeMetadata } from "../../features/resumes/resumes.types";
+import { clearEvents } from "../../features/events/events.slice";
+import { createEventThunk, deleteEventThunk, fetchEventsByApplicationThunk, updateEventThunk } from "../../features/events/events.thunks";
+import { EVENT_STATUSES } from "../../features/events/events.types";
+import type { CreateEventPayload, Event, EventStatus, UpdateEventPayload } from "../../features/events/events.types";
 import AddApplicationForm from "./AddApplicationForm";
 import ConfirmationDialog from "./ConfirmationDialog";
+import EventFormDialog from "../events/EventFormDialog";
 
 interface ApplicationDetailPanelProps {
   applicationId: string;
@@ -109,7 +114,7 @@ type ContactFormValues = z.output<typeof contactFormSchema>;
 type PanelConfirmation =
   | "archive"
   | "delete"
-  | { kind: "note" | "contact"; id: string }
+  | { kind: "note" | "contact" | "event"; id: string }
   | null;
 
 interface TimelineEntry {
@@ -158,6 +163,8 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
   const [resumeChoice, setResumeChoice] = useState("");
   const [linkedResumeDetails, setLinkedResumeDetails] = useState<{ id: string; resume: ResumeMetadata } | null>(null);
   const [historyComplete, setHistoryComplete] = useState(false);
+  const [eventDialogOpen, setEventDialogOpen] = useState(false);
+  const [editingEvent, setEditingEvent] = useState<Event | null>(null);
   const detailStatus = useAppSelector((state) => state.applications.detailStatus);
   const detailError = useAppSelector((state) => state.applications.detailError);
   const selectedApplication = useAppSelector((state) => state.applications.selectedApplication);
@@ -170,6 +177,12 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
   const historyApplicationId = useAppSelector((state) => state.applications.historyApplicationId);
   const historyStatus = useAppSelector((state) => state.applications.historyStatus);
   const historyError = useAppSelector((state) => state.applications.historyError);
+  const eventsApplicationId = useAppSelector((state) => state.events.applicationId);
+  const events = useAppSelector((state) => state.events.items);
+  const eventsStatus = useAppSelector((state) => state.events.listStatus);
+  const eventsError = useAppSelector((state) => state.events.listError);
+  const isSavingEvent = useAppSelector((state) => state.events.createStatus === "loading" || state.events.updateStatus === "loading");
+  const isDeletingEvent = useAppSelector((state) => state.events.deleteStatus === "loading");
   const isArchiving = useAppSelector((state) => state.applications.mutations.archive.status === "loading");
   const isDeleting = useAppSelector((state) => state.applications.mutations.delete.status === "loading");
   const isAddingNote = useAppSelector((state) => state.applications.mutations.addNote.status === "loading");
@@ -226,9 +239,50 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
 
   const handleClose = useCallback(() => {
     dispatch(clearApplicationHistory());
+    dispatch(clearEvents());
     dispatch(clearSelectedApplication());
     onClose();
   }, [dispatch, onClose]);
+
+  useEffect(() => {
+    void dispatch(fetchEventsByApplicationThunk(applicationId));
+  }, [applicationId, dispatch]);
+
+  const handleSaveEvent = async (payload: CreateEventPayload | UpdateEventPayload) => {
+    try {
+      if (editingEvent) {
+        await dispatch(updateEventThunk({ applicationId, id: editingEvent._id, payload: payload as UpdateEventPayload })).unwrap();
+        toast.success("Event updated.");
+      } else {
+        await dispatch(createEventThunk(payload as CreateEventPayload)).unwrap();
+        toast.success("Event added.");
+      }
+      setEventDialogOpen(false);
+      setEditingEvent(null);
+    } catch (error) {
+      toast.error(typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" ? error.message : "Could not save this event. Please try again.");
+    }
+  };
+
+  const handleEventStatusChange = async (event: Event, status: EventStatus) => {
+    if (event.status === status) return;
+    try {
+      await dispatch(updateEventThunk({ applicationId, id: event._id, payload: { status } })).unwrap();
+      toast.success("Event status updated.");
+    } catch (error) {
+      toast.error(typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" ? error.message : "Could not update event status.");
+    }
+  };
+
+  const handleDeleteEvent = async (eventId: string) => {
+    try {
+      await dispatch(deleteEventThunk({ applicationId, id: eventId })).unwrap();
+      setConfirmation(null);
+      toast.success("Event deleted.");
+    } catch (error) {
+      toast.error(typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" ? error.message : "Could not delete this event.");
+    }
+  };
 
   useEffect(() => {
     if (requestStarted.current) return;
@@ -424,6 +478,7 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
   const jobUrl = safeJobUrl(application?.jobLink);
   const notes = application?.notes ?? [];
   const contacts = application?.contacts ?? [];
+  const applicationEvents = eventsApplicationId === applicationId ? events : [];
   const timelineEntries = useMemo<TimelineEntry[]>(() => {
     if (!application) return [];
     const entries: TimelineEntry[] = [
@@ -745,6 +800,54 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
               )}
             </section>
 
+            <section className="mt-7 border-t border-gray-100 pt-5" aria-labelledby="application-events-heading">
+              <div className="flex items-center justify-between gap-3">
+                <h3 id="application-events-heading" className="text-sm font-semibold text-gray-900">Events</h3>
+                <button type="button" onClick={() => { setEditingEvent(null); setEventDialogOpen(true); }} className="inline-flex items-center gap-1.5 rounded-lg border border-[#B9D4D5] px-3 py-2 text-sm font-semibold text-[#006D77] hover:bg-[#E6F1F1]">
+                  <Plus size={15} aria-hidden="true" /> Add event
+                </button>
+              </div>
+              {eventsApplicationId !== applicationId || eventsStatus === "loading" ? (
+                <div className="mt-3 flex items-center gap-2 py-3 text-sm text-gray-500" role="status"><LoaderCircle className="h-4 w-4 animate-spin text-[#006D77]" aria-hidden="true" /> Loading events…</div>
+              ) : eventsStatus === "failed" ? (
+                <div className="mt-3 rounded-lg border border-red-100 bg-red-50/50 p-3" role="alert">
+                  <p className="text-sm text-red-700">{eventsError?.message ?? "Could not load events."}</p>
+                  <button type="button" onClick={() => { void dispatch(fetchEventsByApplicationThunk(applicationId)); }} className="mt-2 text-sm font-semibold text-[#006D77] hover:underline">Try again</button>
+                </div>
+              ) : applicationEvents.length === 0 ? (
+                <p className="mt-3 rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-500">No events yet. Add an interview or assessment to keep it with this application.</p>
+              ) : (
+                <ul className="mt-3 space-y-3">
+                  {applicationEvents.map((event) => (
+                    <li key={event._id} className="rounded-xl border border-gray-200 p-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-medium text-gray-800">{event.title}</p>
+                          <p className="mt-0.5 text-xs capitalize text-gray-500">{event.type.replaceAll("_", " ")}</p>
+                          <p className="mt-2 text-sm text-gray-600">{formatDate(event.scheduledAt) ?? "Date unavailable"}</p>
+                          {event.mode && <p className="mt-1 text-sm capitalize text-gray-600">{event.mode}</p>}
+                          {event.link && <a href={safeJobUrl(event.link) ?? undefined} target="_blank" rel="noreferrer" className="mt-1 block break-all text-sm text-[#006D77] hover:underline">Meeting link</a>}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button type="button" aria-label={`Edit ${event.title}`} title="Edit event" onClick={() => { setEditingEvent(event); setEventDialogOpen(true); }} disabled={isSavingEvent || isDeletingEvent} className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-[#006D77] disabled:opacity-50"><Pencil size={15} aria-hidden="true" /></button>
+                          <button type="button" aria-label={`Delete ${event.title}`} title="Delete event" onClick={() => setConfirmation({ kind: "event", id: event._id })} disabled={isSavingEvent || isDeletingEvent} className="rounded-md p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"><Trash2 size={15} aria-hidden="true" /></button>
+                        </div>
+                      </div>
+                      <div className="mt-3 flex items-center justify-between gap-3 border-t border-gray-100 pt-3">
+                        <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${event.status === "scheduled" ? "bg-blue-50 text-blue-700" : event.status === "completed" ? "bg-green-50 text-green-700" : "bg-gray-100 text-gray-600"}`}>{event.status}</span>
+                        <label className="flex items-center gap-2 text-xs font-medium text-gray-500">
+                          Change status
+                          <select aria-label={`Status for ${event.title}`} value={event.status} disabled={isSavingEvent || isDeletingEvent} onChange={(changeEvent) => void handleEventStatusChange(event, changeEvent.target.value as EventStatus)} className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700 outline-none focus:border-[#006D77] disabled:bg-gray-50">
+                            {EVENT_STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}
+                          </select>
+                        </label>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
             <section className="mt-7 border-t border-gray-100 pt-5" aria-labelledby="application-timeline-heading">
               <h3 id="application-timeline-heading" className="mb-4 text-sm font-semibold text-gray-900">Timeline</h3>
               {historyStatus === "failed" ? (
@@ -814,6 +917,27 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
           busy={isDeletingContact}
           onCancel={() => setConfirmation(null)}
           onConfirm={() => handleDeleteContact(confirmation.id)}
+        />
+      )}
+      {confirmation && typeof confirmation !== "string" && confirmation.kind === "event" && (
+        <ConfirmationDialog
+          title="Delete this event?"
+          description="This event will be permanently removed from the application."
+          confirmLabel="Delete Event"
+          destructive
+          busy={isDeletingEvent}
+          onCancel={() => setConfirmation(null)}
+          onConfirm={() => handleDeleteEvent(confirmation.id)}
+        />
+      )}
+      {eventDialogOpen && (
+        <EventFormDialog
+          key={editingEvent?._id ?? "new-event"}
+          applicationId={applicationId}
+          event={editingEvent ?? undefined}
+          busy={isSavingEvent}
+          onClose={() => { setEventDialogOpen(false); setEditingEvent(null); }}
+          onSave={handleSaveEvent}
         />
       )}
     </div>

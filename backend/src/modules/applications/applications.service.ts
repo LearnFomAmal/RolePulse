@@ -3,6 +3,7 @@ import Application from "./applications.model.js";
 import Resume from "../resumes/resumes.model.js";
 import type { ApplicationDocument } from "./applications.model.js";
 import ApplicationStageHistory from "./application-stage-history.model.js";
+import Event from "../events/events.model.js";
 import {
   ApplicationPositionConflictError,
   assignDensePositions,
@@ -1055,6 +1056,7 @@ export const deleteApplication = async (
       applicationId: application._id,
       userId,
     }).session(session);
+    await Event.deleteMany({ applicationId: application._id, userId }).session(session);
     await Application.deleteOne({ _id: application._id, userId }).session(session);
     if (!application.archivedAt) {
       await compactActiveStage(userId, application.stage, session);

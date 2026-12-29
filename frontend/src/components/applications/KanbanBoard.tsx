@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
 import type { DragEndEvent } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
@@ -21,6 +21,9 @@ import {
 import KanbanColumn from "./KanbanColumn";
 import ApplicationCard from "./ApplicationCard";
 import ConfirmationDialog from "./ConfirmationDialog";
+import EventFormDialog from "../events/EventFormDialog";
+import { createEventThunk } from "../../features/events/events.thunks";
+import type { CreateEventPayload, EventType } from "../../features/events/events.types";
 
 const allowedTransitions: Record<ApplicationStage, readonly ApplicationStage[]> = {
   wishlist: ["applied", "declined"],
@@ -77,6 +80,11 @@ interface PendingStageMove {
   snapshot: { items: Application[]; boardVersion: number | null };
 }
 
+interface PendingEventSchedule {
+  applicationId: string;
+  destinationStage: "oa" | "interview";
+}
+
 interface KanbanBoardProps {
   onAddApplication: (stage: ApplicationStage) => void;
   onSelectApplication: (id: string) => void;
@@ -86,6 +94,8 @@ function KanbanBoard({ onAddApplication, onSelectApplication }: KanbanBoardProps
   const dispatch = useAppDispatch();
   const applicationsByStage = useAppSelector(selectApplicationsByStage);
   const applications = useAppSelector((state) => state.applications.items);
+  const latestApplicationsRef = useRef(applications);
+  latestApplicationsRef.current = applications;
   const boardVersion = useAppSelector((state) => state.applications.boardVersion);
   const mutationPending = useAppSelector(
     (state) =>
@@ -97,12 +107,43 @@ function KanbanBoard({ onAddApplication, onSelectApplication }: KanbanBoardProps
   const [pendingStageMove, setPendingStageMove] = useState<PendingStageMove | null>(null);
   const [stageMoveNote, setStageMoveNote] = useState("");
   const [confirmingStageMove, setConfirmingStageMove] = useState(false);
-  const boardInteractionLocked = mutationPending || pendingStageMove !== null;
+  const [pendingEventSchedule, setPendingEventSchedule] = useState<PendingEventSchedule | null>(null);
+  const isCreatingEvent = useAppSelector((state) => state.events.createStatus === "loading");
+  const boardInteractionLocked = mutationPending || pendingStageMove !== null || pendingEventSchedule !== null;
   const [activeApplicationId, setActiveApplicationId] = useState<string | null>(null);
   const [activeDropStage, setActiveDropStage] = useState<ApplicationStage | null>(null);
   const activeApplication = applications.find(
     (application) => application._id === activeApplicationId
   );
+
+  const queueOptionalEvent = (applicationId: string, destinationStage: ApplicationStage) => {
+    if (destinationStage !== "oa" && destinationStage !== "interview") return;
+    const currentApplication = latestApplicationsRef.current.find((item) => item._id === applicationId);
+    if (!currentApplication || currentApplication.archivedAt) return;
+    setPendingEventSchedule({ applicationId, destinationStage });
+  };
+
+  useEffect(() => {
+    if (!pendingEventSchedule) return;
+    const currentApplication = applications.find((item) => item._id === pendingEventSchedule.applicationId);
+    if (!currentApplication || currentApplication.archivedAt) {
+      setPendingEventSchedule(null);
+    }
+  }, [applications, pendingEventSchedule]);
+
+  const handleScheduleEvent = async (payload: CreateEventPayload) => {
+    try {
+      await dispatch(createEventThunk(payload)).unwrap();
+      setPendingEventSchedule(null);
+      toast.success("Event scheduled.");
+    } catch (error) {
+      toast.error(
+        typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+          ? error.message
+          : "Could not schedule this event. You can retry or skip scheduling."
+      );
+    }
+  };
 
   const persistWithRollback = async (
     request: () => Promise<unknown>,
@@ -199,7 +240,7 @@ function KanbanBoard({ onAddApplication, onSelectApplication }: KanbanBoardProps
     }
 
     dispatch(optimisticallyMoveStage({ applicationId: application._id, toStage: targetStage }));
-    await persistWithRollback(
+    const didMove = await persistWithRollback(
       () =>
         dispatch(
           moveApplicationStageThunk({
@@ -209,6 +250,7 @@ function KanbanBoard({ onAddApplication, onSelectApplication }: KanbanBoardProps
         ).unwrap(),
       snapshot
     );
+    if (didMove) queueOptionalEvent(application._id, targetStage);
   };
 
   const cancelBackwardMove = () => {
@@ -248,7 +290,10 @@ function KanbanBoard({ onAddApplication, onSelectApplication }: KanbanBoardProps
     stageConfirmLock.current = false;
     setPendingStageMove(null);
     setStageMoveNote("");
-    if (didMove) toast.success("Application stage updated.");
+    if (didMove) {
+      toast.success("Application stage updated.");
+      queueOptionalEvent(pendingStageMove.applicationId, pendingStageMove.toStage);
+    }
   };
 
   return (
@@ -322,6 +367,21 @@ function KanbanBoard({ onAddApplication, onSelectApplication }: KanbanBoardProps
             className="w-full resize-y rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-800 outline-none focus:border-[#006D77] focus:ring-2 focus:ring-[#006D77]/15 disabled:bg-gray-50"
           />
         </ConfirmationDialog>
+      )}
+      {pendingEventSchedule && applications.some((application) =>
+        application._id === pendingEventSchedule.applicationId &&
+        !application.archivedAt &&
+        application.stage === pendingEventSchedule.destinationStage
+      ) && (
+        <EventFormDialog
+          key={pendingEventSchedule.applicationId}
+          applicationId={pendingEventSchedule.applicationId}
+          initialType={pendingEventSchedule.destinationStage as EventType}
+          busy={isCreatingEvent}
+          skipLabel="Skip scheduling"
+          onClose={() => setPendingEventSchedule(null)}
+          onSave={(payload) => handleScheduleEvent(payload as CreateEventPayload)}
+        />
       )}
     </DragDropProvider>
   );

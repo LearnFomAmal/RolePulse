@@ -3,6 +3,7 @@ import authReducer from "../features/auth/auth.slice";
 import settingsReducer from "../features/settings/settings.slice";
 import applicationsReducer from "../features/applications/applications.slice";
 import resumesReducer from "../features/resumes/resumes.slice";
+import eventsReducer from "../features/events/events.slice";
 
 
 export const store = configureStore({
@@ -11,6 +12,7 @@ export const store = configureStore({
     settings: settingsReducer,
     applications: applicationsReducer,
     resumes: resumesReducer,
+    events: eventsReducer,
   },
 });
 
