@@ -1,6 +1,6 @@
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import { isAxiosError } from "axios";
-import { createEvent, deleteEvent, fetchEventsByApplication, updateEvent } from "./events.service";
+import { createEvent, deleteEvent, fetchAllEvents, fetchEventsByApplication, updateEvent } from "./events.service";
 import type { CreateEventPayload, Event, EventsApiError, UpdateEventPayload } from "./events.types";
 interface ApiErrorResponse { message?: string; code?: string }
 const toApiError = (error: unknown): EventsApiError => {
@@ -11,6 +11,12 @@ const toApiError = (error: unknown): EventsApiError => {
 export const fetchEventsByApplicationThunk = createAsyncThunk<{ applicationId: string; events: Event[] }, string, { rejectValue: EventsApiError }>(
   "events/fetchByApplication", async (applicationId, { rejectWithValue }) => {
     try { return { applicationId, events: await fetchEventsByApplication(applicationId) }; }
+    catch (error) { return rejectWithValue(toApiError(error)); }
+  }
+);
+export const fetchCalendarEventsThunk = createAsyncThunk<{ userId: string; events: Event[] }, string, { rejectValue: EventsApiError }>(
+  "events/fetchCalendarEvents", async (userId, { rejectWithValue }) => {
+    try { return { userId, events: await fetchAllEvents() }; }
     catch (error) { return rejectWithValue(toApiError(error)); }
   }
 );

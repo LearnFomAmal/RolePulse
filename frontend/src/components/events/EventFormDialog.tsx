@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { useAppSelector } from "../../app/hooks";
 import { EVENT_MODES, EVENT_TYPES } from "../../features/events/events.types";
 import type { CreateEventPayload, Event, EventMode, EventType, UpdateEventPayload } from "../../features/events/events.types";
+import { formatDateTimeInput, localDateTimeInputToIso, localDateTimeToIso } from "../../utils/dateTime";
 
 const typeTitles: Record<EventType, string> = {
   oa: "Online assessment",
@@ -14,15 +16,7 @@ const typeTitles: Record<EventType, string> = {
   other: "Application event",
 };
 
-const localDateTime = (value: string): string => {
-  const date = new Date(value);
-  const pad = (part: number) => String(part).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-};
-
-const toLocalDate = (date: string, time: string): Date => new Date(`${date}T${time}`);
-
-const eventFormSchema = z.object({
+const createEventFormSchema = (timezone: string | undefined, event?: Event) => z.object({
   type: z.enum(EVENT_TYPES),
   title: z.string().trim().min(1, "Title is required.").max(200, "Title must be 200 characters or fewer."),
   date: z.string().min(1, "Choose a date."),
@@ -32,9 +26,15 @@ const eventFormSchema = z.object({
   notes: z.string().max(5_000, "Notes must be 5,000 characters or fewer."),
   reminders: z.array(z.string()).max(3, "Add no more than three reminders."),
 }).superRefine((values, context) => {
-  const scheduledAt = toLocalDate(values.date, values.time);
-  if (!Number.isFinite(scheduledAt.getTime())) {
-    context.addIssue({ code: "custom", path: ["time"], message: "Choose a valid date and time." });
+  let scheduledAt: number;
+  try {
+    scheduledAt = Date.parse(localDateTimeToIso(values.date, values.time, timezone));
+  } catch (error) {
+    context.addIssue({
+      code: "custom",
+      path: [error instanceof Error && error.message.includes("does not exist") ? "time" : "date"],
+      message: error instanceof Error ? error.message : "Choose a valid date and time.",
+    });
     return;
   }
   if (values.link) {
@@ -48,20 +48,22 @@ const eventFormSchema = z.object({
   const seen = new Set<number>();
   values.reminders.forEach((value, index) => {
     if (!value) return;
-    const reminder = new Date(value);
-    const timestamp = reminder.getTime();
-    if (!Number.isFinite(timestamp)) {
-      context.addIssue({ code: "custom", path: ["reminders", index], message: "Choose a valid reminder time." });
+    const unchangedOriginal = event?.reminders.find((reminder) => formatDateTimeInput(reminder.remindAt, timezone) === value);
+    let timestamp: number;
+    try {
+      timestamp = Date.parse(unchangedOriginal ? unchangedOriginal.remindAt : localDateTimeInputToIso(value, timezone));
+    } catch (error) {
+      context.addIssue({ code: "custom", path: ["reminders", index], message: error instanceof Error ? error.message : "Choose a valid reminder time." });
       return;
     }
-    if (timestamp <= Date.now()) context.addIssue({ code: "custom", path: ["reminders", index], message: "Reminder must be in the future." });
-    if (timestamp >= scheduledAt.getTime()) context.addIssue({ code: "custom", path: ["reminders", index], message: "Reminder must be earlier than the event." });
+    if (!unchangedOriginal && timestamp <= Date.now()) context.addIssue({ code: "custom", path: ["reminders", index], message: "Reminder must be in the future." });
+    if (timestamp >= scheduledAt) context.addIssue({ code: "custom", path: ["reminders", index], message: "Reminder must be earlier than the event." });
     if (seen.has(timestamp)) context.addIssue({ code: "custom", path: ["reminders", index], message: "Reminder times must be unique." });
     seen.add(timestamp);
   });
 });
 
-type EventFormValues = z.infer<typeof eventFormSchema>;
+type EventFormValues = z.infer<ReturnType<typeof createEventFormSchema>>;
 interface EventFormDialogProps {
   applicationId: string;
   event?: Event;
@@ -73,16 +75,21 @@ interface EventFormDialogProps {
 }
 
 function EventFormDialog({ applicationId, event, initialType = "interview", busy, skipLabel = "Cancel", onClose, onSave }: EventFormDialogProps) {
+  const timezone = useAppSelector((state) => state.auth.user?.timezone);
   const [remindersChanged, setRemindersChanged] = useState(false);
-  const initialReminders = event?.reminders.map((reminder) => localDateTime(reminder.remindAt)) ?? [];
+  const eventDateTimeInput = event ? formatDateTimeInput(event.scheduledAt, timezone) ?? "" : "";
+  const initialReminders = event?.reminders.map((reminder) => formatDateTimeInput(reminder.remindAt, timezone) ?? "") ?? [];
   const [reminderOriginalTimes, setReminderOriginalTimes] = useState<(string | null)[]>(event?.reminders.map((reminder) => reminder.remindAt) ?? []);
+  const [reminderInitialInputs, setReminderInitialInputs] = useState<(string | null)[]>(initialReminders);
+  const [reminderInitialTimes, setReminderInitialTimes] = useState<(string | null)[]>(event?.reminders.map((reminder) => reminder.remindAt) ?? []);
+  const eventFormSchema = useMemo(() => createEventFormSchema(timezone, event), [event, timezone]);
   const form = useForm<EventFormValues>({
     resolver: zodResolver(eventFormSchema),
     defaultValues: {
       type: event?.type ?? initialType,
       title: event?.title ?? typeTitles[initialType],
-      date: event ? localDateTime(event.scheduledAt).slice(0, 10) : "",
-      time: event ? localDateTime(event.scheduledAt).slice(11, 16) : "",
+      date: eventDateTimeInput.slice(0, 10),
+      time: eventDateTimeInput.slice(11, 16),
       mode: event?.mode ?? "",
       link: event?.link ?? "",
       notes: event?.notes ?? "",
@@ -101,9 +108,12 @@ function EventFormDialog({ applicationId, event, initialType = "interview", busy
   }, [busy, onClose]);
 
   const submit = async (values: EventFormValues) => {
-    const scheduledAt = toLocalDate(values.date, values.time).toISOString();
+    const wallClockInput = `${values.date}T${values.time}`;
+    const scheduledAt = event && wallClockInput === eventDateTimeInput
+      ? event.scheduledAt
+      : localDateTimeToIso(values.date, values.time, timezone);
     const reminderPayload = remindersChanged
-      ? values.reminders.flatMap((value, index) => value ? [reminderOriginalTimes[index] ?? new Date(value).toISOString()] : [])
+      ? values.reminders.flatMap((value, index) => value ? [reminderOriginalTimes[index] ?? localDateTimeInputToIso(value, timezone)] : [])
       : undefined;
     const common = {
       type: values.type,
@@ -175,7 +185,7 @@ function EventFormDialog({ applicationId, event, initialType = "interview", busy
           <div className="mt-4">
             <div className="flex items-center justify-between gap-3">
               <label className="text-sm font-medium text-gray-700">Reminders</label>
-                  <button type="button" disabled={busy || reminders.length >= 3} onClick={() => { setRemindersChanged(true); setReminderOriginalTimes((current) => [...current, null]); form.setValue("reminders", [...reminders, ""], { shouldValidate: true }); }} className="text-sm font-semibold text-[#006D77] disabled:opacity-50">Add reminder</button>
+                  <button type="button" disabled={busy || reminders.length >= 3} onClick={() => { setRemindersChanged(true); setReminderOriginalTimes((current) => [...current, null]); setReminderInitialInputs((current) => [...current, null]); setReminderInitialTimes((current) => [...current, null]); form.setValue("reminders", [...reminders, ""], { shouldValidate: true }); }} className="text-sm font-semibold text-[#006D77] disabled:opacity-50">Add reminder</button>
             </div>
             {reminders.length === 0 && <p className="mt-1 text-xs text-gray-500">Optional. Up to three reminders before the event.</p>}
             <div className="mt-2 space-y-2">
@@ -184,13 +194,17 @@ function EventFormDialog({ applicationId, event, initialType = "interview", busy
                   <div className="flex gap-2">
                     <input aria-label={`Reminder ${index + 1}`} type="datetime-local" className={inputClass} value={value} disabled={busy} onChange={(changeEvent) => {
                       setRemindersChanged(true);
-                      setReminderOriginalTimes((current) => current.map((original, originalIndex) => originalIndex === index ? null : original));
+                      setReminderOriginalTimes((current) => current.map((original, originalIndex) => originalIndex === index
+                        ? (reminderInitialInputs[index] === changeEvent.target.value ? reminderInitialTimes[index] : null)
+                        : original));
                       const next = [...reminders]; next[index] = changeEvent.target.value;
                       form.setValue("reminders", next, { shouldValidate: true });
                     }} />
                     <button type="button" aria-label={`Remove reminder ${index + 1}`} disabled={busy} onClick={() => {
                       setRemindersChanged(true);
                       setReminderOriginalTimes((current) => current.filter((_, reminderIndex) => reminderIndex !== index));
+                      setReminderInitialInputs((current) => current.filter((_, reminderIndex) => reminderIndex !== index));
+                      setReminderInitialTimes((current) => current.filter((_, reminderIndex) => reminderIndex !== index));
                       form.setValue("reminders", reminders.filter((_, reminderIndex) => reminderIndex !== index), { shouldValidate: true });
                     }} className="rounded-lg border border-gray-200 px-3 text-gray-500 hover:bg-gray-50">Remove</button>
                   </div>

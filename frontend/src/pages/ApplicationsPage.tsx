@@ -1,23 +1,37 @@
 import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { AlertCircle, BriefcaseBusiness, LoaderCircle, Plus, RefreshCw } from "lucide-react";
 import { useAppDispatch, useAppSelector } from "../app/hooks";
 import ApplicationDetailPanel from "../components/applications/ApplicationDetailPanel";
 import ApplicationFormDialog from "../components/applications/ApplicationFormDialog";
+import FollowUpSuggestions from "../components/applications/FollowUpSuggestions";
 import KanbanBoard from "../components/applications/KanbanBoard";
 import { fetchApplicationsThunk } from "../features/applications/applications.thunks";
 import type { ApplicationStage } from "../features/applications/applications.types";
 
 function ApplicationsPage() {
   const dispatch = useAppDispatch();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [createStage, setCreateStage] = useState<ApplicationStage | null>(null);
   const [selectedApplicationId, setSelectedApplicationId] = useState<string | null>(null);
+  const [selectedApplicationSection, setSelectedApplicationSection] = useState<"events" | null>(null);
   const startedInitialFetch = useRef(false);
   const isComplete = useAppSelector((state) => state.applications.isComplete);
   const listStatus = useAppSelector((state) => state.applications.listStatus);
   const listError = useAppSelector((state) => state.applications.listError);
+  const applications = useAppSelector((state) => state.applications.items);
   const itemCount = useAppSelector(
     (state) => state.applications.items.filter((item) => !item.archivedAt).length
   );
+  const navigationState = location.state as { openApplicationId?: string; section?: string } | null;
+
+  useEffect(() => {
+    if (!isComplete || !navigationState?.openApplicationId) return;
+    setSelectedApplicationId(navigationState.openApplicationId);
+    setSelectedApplicationSection(navigationState.section === "events" ? "events" : null);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [isComplete, location.pathname, navigate, navigationState?.openApplicationId]);
 
   useEffect(() => {
     if (startedInitialFetch.current) return;
@@ -93,10 +107,13 @@ function ApplicationsPage() {
       )}
 
       {isComplete && (
-        <KanbanBoard
-          onAddApplication={setCreateStage}
-          onSelectApplication={setSelectedApplicationId}
-        />
+        <>
+          <FollowUpSuggestions applications={applications} onSelectApplication={setSelectedApplicationId} />
+          <KanbanBoard
+            onAddApplication={setCreateStage}
+            onSelectApplication={setSelectedApplicationId}
+          />
+        </>
       )}
 
       {createStage && (
@@ -109,7 +126,8 @@ function ApplicationsPage() {
       {selectedApplicationId && (
         <ApplicationDetailPanel
           applicationId={selectedApplicationId}
-          onClose={() => setSelectedApplicationId(null)}
+          initialSection={selectedApplicationSection ?? undefined}
+          onClose={() => { setSelectedApplicationId(null); setSelectedApplicationSection(null); }}
         />
       )}
 

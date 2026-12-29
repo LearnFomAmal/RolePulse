@@ -1,20 +1,9 @@
 import { Banknote, BriefcaseBusiness, CalendarDays, MapPin } from "lucide-react";
+import { useAppSelector } from "../../app/hooks";
 import type { Application } from "../../features/applications/applications.types";
+import { formatDate } from "../../utils/dateTime";
 
-interface ApplicationCardProps {
-  application: Application;
-}
-
-const formatDate = (value: string | null): string | null => {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(date);
-};
+interface ApplicationCardProps { application: Application }
 
 const formatSalary = (application: Application): string | null => {
   const { salaryMin, salaryMax, salaryCurrency } = application;
@@ -43,7 +32,8 @@ const formatSalary = (application: Application): string | null => {
 };
 
 function ApplicationCard({ application }: ApplicationCardProps) {
-  const appliedDate = formatDate(application.appliedAt);
+  const timezone = useAppSelector((state) => state.auth.user?.timezone);
+  const appliedDate = formatDate(application.appliedAt, timezone);
   const salary = formatSalary(application);
 
   return (

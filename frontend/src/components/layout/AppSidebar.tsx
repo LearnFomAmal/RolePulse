@@ -1,6 +1,6 @@
 import { NavLink, useNavigate } from "react-router";
 import { toast } from "react-hot-toast";
-import { BriefcaseBusiness, FileText, Settings, LogOut } from "lucide-react";
+import { BriefcaseBusiness, CalendarDays, FileText, Settings, LogOut } from "lucide-react";
 
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { logoutThunk } from "../../features/auth/auth.thunks";
@@ -49,6 +49,17 @@ function AppSidebar() {
         >
           <BriefcaseBusiness size={19} />
           Applications
+        </NavLink>
+        <NavLink
+          to="/calendar"
+          className={({ isActive }) =>
+            `flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors sm:gap-3 sm:px-4 md:py-3 ${
+              isActive ? "bg-[#E6F1F1] text-[#006D77]" : "text-gray-600 hover:bg-gray-50"
+            }`
+          }
+        >
+          <CalendarDays size={19} />
+          Calendar
         </NavLink>
         <NavLink
           to="/resumes"

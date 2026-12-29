@@ -4,6 +4,10 @@ export const fetchEventsByApplication = async (applicationId: string): Promise<E
   const response = await api.get<EventsListResponse>("/events", { params: { applicationId } });
   return response.data.data.events;
 };
+export const fetchAllEvents = async (): Promise<Event[]> => {
+  const response = await api.get<EventsListResponse>("/events");
+  return response.data.data.events;
+};
 export const createEvent = async (payload: CreateEventPayload): Promise<Event> => {
   const response = await api.post<EventTypeResponse>("/events", payload);
   return response.data.data.event;

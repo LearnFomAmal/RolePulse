@@ -12,6 +12,7 @@ import type { AddContactRequest, ApplicationStage } from "../../features/applica
 import { downloadResumeThunk, fetchResumeThunk, fetchResumesThunk, linkApplicationResumeThunk } from "../../features/resumes/resumes.thunks";
 import { clearResumeDownload } from "../../features/resumes/resumes.slice";
 import type { ResumeMetadata } from "../../features/resumes/resumes.types";
+import { formatDateTime } from "../../utils/dateTime";
 import { clearEvents } from "../../features/events/events.slice";
 import { createEventThunk, deleteEventThunk, fetchEventsByApplicationThunk, updateEventThunk } from "../../features/events/events.thunks";
 import { EVENT_STATUSES } from "../../features/events/events.types";
@@ -22,6 +23,7 @@ import EventFormDialog from "../events/EventFormDialog";
 
 interface ApplicationDetailPanelProps {
   applicationId: string;
+  initialSection?: "events";
   onClose: () => void;
 }
 
@@ -43,19 +45,6 @@ const sourceLabels: Record<string, string> = {
   recruiter: "Recruiter",
   job_board: "Job board",
   other: "Other",
-};
-
-const formatDate = (value: string | null | undefined): string | null => {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date);
 };
 
 const formatMoney = (amount: number, currency?: string): string => {
@@ -132,7 +121,7 @@ const DetailRow = ({ label, children }: { label: string; children: ReactNode }) 
   </div>
 );
 
-const ApplicationTimeline = ({ entries }: { entries: TimelineEntry[] }) => {
+const ApplicationTimeline = ({ entries, timezone }: { entries: TimelineEntry[]; timezone?: string }) => {
   if (entries.length === 0) {
     return <p className="rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-500">No activity has been recorded yet.</p>;
   }
@@ -144,19 +133,22 @@ const ApplicationTimeline = ({ entries }: { entries: TimelineEntry[] }) => {
           <span className="absolute -left-[5px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#006D77] ring-1 ring-[#B9D4D5]" />
           <p className="text-sm font-semibold text-gray-800">{entry.label}</p>
           <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-5 text-gray-600">{entry.description}</p>
-          <p className="mt-1 text-xs text-gray-400">{formatDate(entry.timestamp) ?? "Date unavailable"}{entry.meta ? ` - ${entry.meta}` : ""}</p>
+          <p className="mt-1 text-xs text-gray-400">{formatDateTime(entry.timestamp, timezone) ?? "Date unavailable"}{entry.meta ? ` - ${entry.meta}` : ""}</p>
         </li>
       ))}
     </ol>
   );
 };
 
-function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPanelProps) {
+function ApplicationDetailPanel({ applicationId, initialSection, onClose }: ApplicationDetailPanelProps) {
   const dispatch = useAppDispatch();
+  const timezone = useAppSelector((state) => state.auth.user?.timezone);
   const requestStarted = useRef(false);
   const historyRequestStarted = useRef(false);
   const archiveRequestLock = useRef(false);
   const deleteRequestLock = useRef(false);
+  const eventsSectionRef = useRef<HTMLElement>(null);
+  const focusedInitialSection = useRef(false);
   const [editing, setEditing] = useState(false);
   const [confirmation, setConfirmation] = useState<PanelConfirmation>(null);
   const [noteDraft, setNoteDraft] = useState("");
@@ -247,6 +239,13 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
   useEffect(() => {
     void dispatch(fetchEventsByApplicationThunk(applicationId));
   }, [applicationId, dispatch]);
+
+  useEffect(() => {
+    if (initialSection === "events" && application && !focusedInitialSection.current) {
+      focusedInitialSection.current = true;
+      eventsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [application, initialSection]);
 
   const handleSaveEvent = async (payload: CreateEventPayload | UpdateEventPayload) => {
     try {
@@ -607,9 +606,9 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
                 {application.source && <DetailRow label="Source">{sourceLabels[application.source] ?? application.source}</DetailRow>}
                 {salary && <DetailRow label="Salary">{salary}</DetailRow>}
                 {application.experienceYearsMin !== undefined && <DetailRow label="Experience">{application.experienceYearsMin} years minimum</DetailRow>}
-                {formatDate(application.appliedAt) && <DetailRow label="Applied">{formatDate(application.appliedAt)}</DetailRow>}
-                <DetailRow label="Created">{formatDate(application.createdAt) ?? "Date unavailable"}</DetailRow>
-                <DetailRow label="Updated">{formatDate(application.updatedAt) ?? "Date unavailable"}</DetailRow>
+                {formatDateTime(application.appliedAt, timezone) && <DetailRow label="Applied">{formatDateTime(application.appliedAt, timezone)}</DetailRow>}
+                <DetailRow label="Created">{formatDateTime(application.createdAt, timezone) ?? "Date unavailable"}</DetailRow>
+                <DetailRow label="Updated">{formatDateTime(application.updatedAt, timezone) ?? "Date unavailable"}</DetailRow>
               </dl>
             </section>
 
@@ -628,7 +627,7 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
                   {application.offer.variablePay !== undefined && <DetailRow label="Variable pay">{formatMoney(application.offer.variablePay, application.salaryCurrency)}</DetailRow>}
                   {application.offer.joiningBonus !== undefined && <DetailRow label="Joining bonus">{formatMoney(application.offer.joiningBonus, application.salaryCurrency)}</DetailRow>}
                   {application.offer.noticePeriodDays !== undefined && <DetailRow label="Notice period">{application.offer.noticePeriodDays} days</DetailRow>}
-                  {application.offer.joiningDate && <DetailRow label="Joining date">{formatDate(application.offer.joiningDate) ?? application.offer.joiningDate}</DetailRow>}
+                  {application.offer.joiningDate && <DetailRow label="Joining date">{formatDateTime(application.offer.joiningDate, timezone) ?? application.offer.joiningDate}</DetailRow>}
                   {application.offer.notes?.trim() && <DetailRow label="Offer notes">{application.offer.notes}</DetailRow>}
                 </dl>
               </section>
@@ -728,7 +727,7 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
                           <Trash2 size={15} aria-hidden="true" />
                         </button>
                       </div>
-                      <p className="mt-2 text-xs text-gray-400">{formatDate(note.createdAt) ?? "Date unavailable"}</p>
+                      <p className="mt-2 text-xs text-gray-400">{formatDateTime(note.createdAt, timezone) ?? "Date unavailable"}</p>
                     </li>
                   ))}
                 </ul>
@@ -800,7 +799,7 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
               )}
             </section>
 
-            <section className="mt-7 border-t border-gray-100 pt-5" aria-labelledby="application-events-heading">
+            <section ref={eventsSectionRef} className="mt-7 scroll-mt-4 border-t border-gray-100 pt-5" aria-labelledby="application-events-heading">
               <div className="flex items-center justify-between gap-3">
                 <h3 id="application-events-heading" className="text-sm font-semibold text-gray-900">Events</h3>
                 <button type="button" onClick={() => { setEditingEvent(null); setEventDialogOpen(true); }} className="inline-flex items-center gap-1.5 rounded-lg border border-[#B9D4D5] px-3 py-2 text-sm font-semibold text-[#006D77] hover:bg-[#E6F1F1]">
@@ -824,7 +823,7 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
                         <div className="min-w-0">
                           <p className="font-medium text-gray-800">{event.title}</p>
                           <p className="mt-0.5 text-xs capitalize text-gray-500">{event.type.replaceAll("_", " ")}</p>
-                          <p className="mt-2 text-sm text-gray-600">{formatDate(event.scheduledAt) ?? "Date unavailable"}</p>
+                          <p className="mt-2 text-sm text-gray-600">{formatDateTime(event.scheduledAt, timezone) ?? "Date unavailable"}</p>
                           {event.mode && <p className="mt-1 text-sm capitalize text-gray-600">{event.mode}</p>}
                           {event.link && <a href={safeJobUrl(event.link) ?? undefined} target="_blank" rel="noreferrer" className="mt-1 block break-all text-sm text-[#006D77] hover:underline">Meeting link</a>}
                         </div>
@@ -858,7 +857,7 @@ function ApplicationDetailPanel({ applicationId, onClose }: ApplicationDetailPan
               ) : !historyComplete || historyStatus !== "succeeded" || historyApplicationId !== applicationId ? (
                 <div className="flex items-center gap-2 py-3 text-sm text-gray-500" role="status"><LoaderCircle className="h-4 w-4 animate-spin text-[#006D77]" /> Loading timeline…</div>
               ) : (
-                <ApplicationTimeline entries={timelineEntries} />
+                <ApplicationTimeline entries={timelineEntries} timezone={timezone} />
               )}
             </section>
             <section className="mt-8 border-t border-red-100 pt-5">
