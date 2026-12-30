@@ -9,6 +9,7 @@ import applicationsRoutes from "../modules/applications/applications.routes.js";
 import resumesRoutes from "../modules/resumes/resumes.routes.js";
 import eventsRoutes from "../modules/events/events.routes.js";
 import notificationsRoutes from "../modules/notifications/notifications.routes.js";
+import adminRoutes from "../modules/admin/admin.routes.js";
 
 
 router.use("/auth", authRoutes);
@@ -17,5 +18,6 @@ router.use("/applications", applicationsRoutes);
 router.use("/resumes", resumesRoutes);
 router.use("/events", eventsRoutes);
 router.use("/notifications", notificationsRoutes);
+router.use("/admin", adminRoutes);
 
 export default router;

@@ -1,6 +1,6 @@
 import { NavLink, useNavigate } from "react-router";
 import { toast } from "react-hot-toast";
-import { LayoutDashboard, BriefcaseBusiness, CalendarDays, FileText, Settings, LogOut } from "lucide-react";
+import { LayoutDashboard, BriefcaseBusiness, CalendarDays, FileText, Settings, LogOut, ShieldCheck } from "lucide-react";
 
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { logoutThunk } from "../../features/auth/auth.thunks";
@@ -12,6 +12,7 @@ function AppSidebar() {
   const isLoading = useAppSelector(
     (state) => state.auth.isLoading
   );
+  const isAdmin = useAppSelector((state) => state.auth.user?.role === "admin");
 
   const handleLogout = async () => {
     const result = await dispatch(logoutThunk());
@@ -48,6 +49,17 @@ function AppSidebar() {
           <LayoutDashboard size={19} />
           Dashboard
         </NavLink>
+        {isAdmin && <NavLink
+          to="/admin"
+          className={({ isActive }) =>
+            `flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors sm:gap-3 sm:px-4 md:py-3 ${
+              isActive ? "bg-[#E6F1F1] text-[#006D77]" : "text-gray-600 hover:bg-gray-50"
+            }`
+          }
+        >
+          <ShieldCheck size={19} />
+          Admin
+        </NavLink>}
         <NavLink
           to="/applications"
           className={({ isActive }) =>

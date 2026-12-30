@@ -28,6 +28,8 @@ export interface IUser {
   passwordChangedAt: Date | null;
   skills: string[];
   settings: IUserSettings;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export type UserDocument = HydratedDocument<IUser>;
