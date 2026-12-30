@@ -31,6 +31,63 @@ interface ResumeFile {
   size: number;
 }
 
+type DiagnosticRecord = Record<string, unknown>;
+
+const asRecord = (value: unknown): DiagnosticRecord | null =>
+  value !== null && typeof value === "object" ? value as DiagnosticRecord : null;
+
+const safeDiagnosticString = (value: unknown): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  const credentials = [process.env.CLOUDINARY_API_SECRET, process.env.CLOUDINARY_API_KEY]
+    .filter((credential): credential is string => Boolean(credential));
+  const redacted = credentials.reduce((message, credential) => message.split(credential).join("[REDACTED]"), value);
+  return redacted
+    .replace(/((?:authorization|api[_ -]?(?:key|secret)|password|token|credential)\s*[:=]\s*)([^\s,;]+)/gi, "$1[REDACTED]")
+    .slice(0, 8_000);
+};
+
+const safeDiagnosticValue = (value: unknown, depth = 0): unknown => {
+  if (depth > 4) return "[truncated]";
+  if (typeof value === "string") return safeDiagnosticString(value);
+  if (typeof value === "number" || typeof value === "boolean" || value === null) return value;
+  if (Array.isArray(value)) return value.slice(0, 20).map((item) => safeDiagnosticValue(item, depth + 1));
+  const record = asRecord(value);
+  if (!record) return undefined;
+  return Object.fromEntries(Object.entries(record).slice(0, 40).map(([key, entry]) => [
+    key,
+    /authorization|api[_ -]?(?:key|secret)|password|token|credential|file|buffer/i.test(key)
+      ? "[REDACTED]"
+      : safeDiagnosticValue(entry, depth + 1),
+  ]));
+};
+
+const readHeader = (headers: DiagnosticRecord | null, name: string): string | undefined => {
+  if (!headers) return undefined;
+  const entry = Object.entries(headers).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1];
+  return safeDiagnosticString(Array.isArray(entry) ? entry[0] : entry);
+};
+
+const cloudinaryUploadDiagnostics = (error: unknown): DiagnosticRecord => {
+  const root = asRecord(error);
+  const nestedError = asRecord(root?.error);
+  const details = nestedError ?? root;
+  const response = asRecord(details?.response) ?? asRecord(root?.response);
+  const headers = asRecord(response?.headers) ?? asRecord(details?.headers) ?? asRecord(root?.headers);
+  const responseBody = details?.response_body ?? details?.responseBody ?? details?.body ?? response?.body ?? response?.data ?? root?.response_body ?? root?.responseBody ?? root?.body;
+  const httpCode = details?.http_code ?? root?.http_code ?? response?.statusCode ?? response?.status;
+  const requestId = details?.request_id ?? details?.requestId ?? root?.request_id ?? root?.requestId
+    ?? readHeader(headers, "x-request-id") ?? readHeader(headers, "x-cld-request-id");
+
+  return {
+    message: safeDiagnosticString(details?.message ?? root?.message),
+    http_code: typeof httpCode === "number" || typeof httpCode === "string" ? httpCode : undefined,
+    name: safeDiagnosticString(details?.name ?? root?.name),
+    responseBody: responseBody === undefined ? undefined : safeDiagnosticValue(responseBody),
+    xCldError: readHeader(headers, "x-cld-error"),
+    requestId: safeDiagnosticString(requestId),
+  };
+};
+
 const isTransactionUnsupported = (error: unknown): boolean => {
   if (!error || typeof error !== "object") return false;
   const candidate = error as { code?: number; codeName?: string; message?: string };
@@ -145,7 +202,7 @@ export const createResume = async (
   try {
     uploaded = await uploadBuffer(file, userId);
   } catch (error) {
-    console.error("Cloudinary resume upload failed:", error);
+    console.error("Cloudinary resume upload failed:", cloudinaryUploadDiagnostics(error));
     throw new ResumeServiceError("The resume could not be uploaded to secure storage.", 502, "RESUME_UPLOAD_FAILED");
   }
 

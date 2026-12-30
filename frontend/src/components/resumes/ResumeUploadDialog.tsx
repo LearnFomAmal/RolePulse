@@ -22,22 +22,26 @@ const isSupportedResumeFile = (file: File): boolean => {
 
 const uploadSchema = z.object({
   title: z.string().trim().min(1, "Resume title is required.").max(200, "Title must be 200 characters or fewer."),
-  file: z.custom<File>((value) => typeof File !== "undefined" && value instanceof File, "Choose a PDF, DOC, or DOCX file.")
+  file: z.custom<FileList>((value) => typeof FileList !== "undefined" && value instanceof FileList, "Choose a PDF, DOC, or DOCX file.")
+    .refine((files) => files.length > 0, "Choose a PDF, DOC, or DOCX file.")
+    .transform((files) => files[0])
     .refine((file) => file.size <= maxFileSize, "File must be 2 MB or smaller.")
     .refine(isSupportedResumeFile, "Choose a valid PDF, DOC, or DOCX file."),
 });
 
-type UploadFormValues = z.infer<typeof uploadSchema>;
+type UploadFormInput = z.input<typeof uploadSchema>;
+type UploadFormValues = z.output<typeof uploadSchema>;
 
 interface ResumeUploadDialogProps { onClose: () => void }
 
 function ResumeUploadDialog({ onClose }: ResumeUploadDialogProps) {
   const dispatch = useAppDispatch();
   const isUploading = useAppSelector((state) => state.resumes.mutations.upload.status === "loading");
-  const form = useForm<UploadFormValues>({
+  const form = useForm<UploadFormInput, unknown, UploadFormValues>({
     resolver: zodResolver(uploadSchema),
     defaultValues: { title: "" },
   });
+  const selectedFile = form.watch("file")?.[0];
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -83,7 +87,9 @@ function ResumeUploadDialog({ onClose }: ResumeUploadDialogProps) {
           </div>
           <div>
             <label htmlFor="resume-file" className="mb-1.5 block text-sm font-medium text-[#042129]">File</label>
-            <input id="resume-file" type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={isUploading} {...fileRegistration} onChange={(event) => { const file = event.currentTarget.files?.[0]; form.setValue("file", file as File, { shouldValidate: true, shouldDirty: true }); }} className="block w-full rounded-lg border border-[#CBD5D7] bg-white px-3 py-2.5 text-sm text-gray-600 file:mr-3 file:rounded-md file:border-0 file:bg-[#E6F1F1] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#006D77]" />
+            <input id="resume-file" type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={isUploading} {...fileRegistration} onChange={async (event) => { await fileRegistration.onChange(event); await form.trigger("file"); }} className="block w-full rounded-lg border border-[#CBD5D7] bg-white px-3 py-2.5 text-sm text-gray-600 file:mr-3 file:rounded-md file:border-0 file:bg-[#E6F1F1] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#006D77]" />
+            <p className="mt-1 text-xs text-gray-500">PDF, DOC, or DOCX. Maximum file size: 2 MB.</p>
+            {selectedFile && <p className="mt-1 break-all text-xs font-medium text-gray-700">Selected file: {selectedFile.name}</p>}
             {form.formState.errors.file && <p className="mt-1 text-xs text-red-600">{form.formState.errors.file.message}</p>}
           </div>
           <div className="flex flex-col-reverse gap-2 border-t border-gray-100 pt-4 sm:flex-row sm:justify-end">
