@@ -6,9 +6,9 @@ import connectDB from "../config/database.js";
 import User from "../modules/users/users.model.js";
 
 const bootstrapAdmin = async (): Promise<void> => {
-  const name = process.env.ADMIN_BOOTSTRAP_NAME?.trim();
-  const email = process.env.ADMIN_BOOTSTRAP_EMAIL?.trim().toLowerCase();
-  const password = process.env.ADMIN_BOOTSTRAP_PASSWORD;
+  const name = process.env.ADMIN_NAME?.trim();
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const password = process.env.ADMIN_PASSWORD;
 
   if (!name || !email || !password) {
     throw new Error(

@@ -43,7 +43,7 @@ const offerSchema = new Schema(
 
 const aiMatchSchema = new Schema(
   {
-    score: { type: Number, required: true },
+    score: { type: Number, required: true, min: 0, max: 100, validate: { validator: Number.isInteger, message: "Match score must be a whole number." } },
     matchedSkills: { type: [String], required: true, default: [] },
     missingSkills: { type: [String], required: true, default: [] },
     analyzedAt: { type: Date, required: true },

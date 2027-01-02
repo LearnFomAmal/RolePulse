@@ -4,6 +4,7 @@ import { validateBody } from "../../middleware/validate.js";
 import {
   addApplicationContact,
   addApplicationNote,
+  aiMatchApplication,
   archiveApplication,
   createApplication,
   deleteApplicationContact,
@@ -52,6 +53,7 @@ router.delete("/:id/contacts/:contactId", deleteApplicationContact);
 router.post("/", validateBody(createApplicationSchema), createApplication);
 router.get("/", listApplications);
 router.get("/:id/history", getApplicationHistory);
+router.post("/:id/ai-match", aiMatchApplication);
 router.get("/:id", getApplication);
 router.patch(
   "/:id/stage",

@@ -26,6 +26,8 @@ import {
   moveApplicationStageSchema,
 } from "./applications.validation.js";
 import type { ReorderApplicationsInput } from "./applications.validation.js";
+import { analyzeApplication } from "../ai/ai.service.js";
+import { AiServiceError } from "../ai/ai.service.js";
 
 const sendValidationError = (res: Parameters<RequestHandler>[1], error: { issues: Array<{ path: PropertyKey[]; message: string }> }) =>
   res.status(400).json({
@@ -59,6 +61,9 @@ const getEmbeddedItemId = (value: unknown, res: Parameters<RequestHandler>[1]) =
 };
 
 const handleError = (res: Parameters<RequestHandler>[1], error: unknown) => {
+  if (error instanceof AiServiceError) {
+    return res.status(error.status).json({ success: false, code: error.code, message: error.message });
+  }
   if (error instanceof ApplicationServiceError) {
     return res.status(error.status).json({
       success: false,
@@ -83,6 +88,19 @@ const handleError = (res: Parameters<RequestHandler>[1], error: unknown) => {
     code: "INTERNAL_ERROR",
     message: "Something went wrong while processing the application request.",
   });
+};
+
+export const aiMatchApplication: RequestHandler = async (req, res) => {
+  const userId = getUserId(req);
+  if (!userId) return res.status(401).json({ success: false, message: "Authentication required." });
+  const applicationId = getApplicationId(req, res);
+  if (!applicationId) return;
+  try {
+    const result = await analyzeApplication(userId, applicationId);
+    return res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    return handleError(res, error);
+  }
 };
 
 const duplicateWarning = (candidates: Array<{ id: string; company: string; jobTitle: string; stage: string }>) => ({
