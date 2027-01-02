@@ -28,6 +28,10 @@ import type {
   StageHistoryListData,
   UpdateApplicationResponse,
   UpdateApplicationPayload,
+  AiAnalysisApiResponse,
+  AiAnalysisResponse,
+  AiUsageResponse,
+  AiQuota,
 } from "./applications.types";
 
 export class ApplicationsClientError extends Error {
@@ -107,6 +111,16 @@ export const fetchApplication = async (id: string): Promise<Application> => {
     `/applications/${id}`
   );
   return response.data.data.application;
+};
+
+export const fetchAiUsage = async (): Promise<AiQuota & { month: string }> => {
+  const response = await api.get<AiUsageResponse>("/ai/usage");
+  return response.data.data;
+};
+
+export const analyzeApplicationMatch = async (id: string): Promise<AiAnalysisResponse> => {
+  const response = await api.post<AiAnalysisApiResponse>(`/applications/${id}/ai-match`);
+  return response.data.data;
 };
 
 export const createApplication = async (

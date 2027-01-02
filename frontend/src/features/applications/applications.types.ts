@@ -71,6 +71,23 @@ export interface ApplicationAiMatch {
   inputHash: string;
 }
 
+export interface AiQuota {
+  month?: string;
+  plan: "free" | "pro";
+  used: number;
+  limit: number;
+  remaining: number;
+}
+
+export interface AiAnalysisResponse {
+  match: ApplicationAiMatch;
+  quota: AiQuota;
+  cached: boolean;
+}
+
+export type AiUsageResponse = ApiSuccess<AiQuota & { month: string }>;
+export type AiAnalysisApiResponse = ApiSuccess<AiAnalysisResponse>;
+
 export interface Application {
   _id: string;
   userId?: string;

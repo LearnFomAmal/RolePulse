@@ -3,16 +3,17 @@ import type { ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { AlertCircle, Archive, ArrowLeft, ExternalLink, LoaderCircle, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { AlertCircle, Archive, ArrowLeft, Check, ExternalLink, LoaderCircle, Pencil, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { clearApplicationHistory, clearSelectedApplication } from "../../features/applications/applications.slice";
-import { addApplicationContactThunk, addApplicationNoteThunk, archiveApplicationThunk, deleteApplicationContactThunk, deleteApplicationNoteThunk, deleteApplicationThunk, fetchApplicationHistoryThunk, fetchApplicationThunk, fetchApplicationsThunk } from "../../features/applications/applications.thunks";
+import { addApplicationContactThunk, addApplicationNoteThunk, analyzeApplicationMatchThunk, archiveApplicationThunk, deleteApplicationContactThunk, deleteApplicationNoteThunk, deleteApplicationThunk, fetchAiUsageThunk, fetchApplicationHistoryThunk, fetchApplicationThunk, fetchApplicationsThunk } from "../../features/applications/applications.thunks";
 import type { AddContactRequest, ApplicationStage } from "../../features/applications/applications.types";
 import { downloadResumeThunk, fetchResumeThunk, fetchResumesThunk, linkApplicationResumeThunk } from "../../features/resumes/resumes.thunks";
 import { clearResumeDownload } from "../../features/resumes/resumes.slice";
 import type { ResumeMetadata } from "../../features/resumes/resumes.types";
 import { formatDateTime } from "../../utils/dateTime";
+import { Link } from "react-router";
 import { clearEvents } from "../../features/events/events.slice";
 import { createEventThunk, deleteEventThunk, fetchEventsByApplicationThunk, updateEventThunk } from "../../features/events/events.thunks";
 import { EVENT_STATUSES } from "../../features/events/events.types";
@@ -144,6 +145,7 @@ function ApplicationDetailPanel({ applicationId, initialSection, onClose }: Appl
   const dispatch = useAppDispatch();
   const timezone = useAppSelector((state) => state.auth.user?.timezone);
   const requestStarted = useRef(false);
+  const quotaLoadedForApplication = useRef<string | null>(null);
   const historyRequestStarted = useRef(false);
   const archiveRequestLock = useRef(false);
   const deleteRequestLock = useRef(false);
@@ -161,6 +163,11 @@ function ApplicationDetailPanel({ applicationId, initialSection, onClose }: Appl
   const detailError = useAppSelector((state) => state.applications.detailError);
   const selectedApplication = useAppSelector((state) => state.applications.selectedApplication);
   const application = selectedApplication?._id === applicationId ? selectedApplication : null;
+  const aiQuota = useAppSelector((state) => state.applications.aiQuota);
+  const aiQuotaStatus = useAppSelector((state) => state.applications.aiQuotaStatus);
+  const aiQuotaError = useAppSelector((state) => state.applications.aiQuotaError);
+  const aiAnalysisRequest = useAppSelector((state) => state.applications.aiAnalysisRequests[applicationId]);
+  const aiAnalysisCached = useAppSelector((state) => state.applications.aiAnalysisCached[applicationId] ?? false);
   const activeResumes = useAppSelector((state) => state.resumes.items);
   const resumeListStatus = useAppSelector((state) => state.resumes.listStatus);
   const isDownloadingResume = useAppSelector((state) => state.resumes.downloadStatus === "loading");
@@ -191,6 +198,12 @@ function ApplicationDetailPanel({ applicationId, initialSection, onClose }: Appl
   useEffect(() => {
     if (resumeListStatus === "idle") void dispatch(fetchResumesThunk());
   }, [dispatch, resumeListStatus]);
+
+  useEffect(() => {
+    if (!application || quotaLoadedForApplication.current === applicationId) return;
+    quotaLoadedForApplication.current = applicationId;
+    void dispatch(fetchAiUsageThunk());
+  }, [application, applicationId, dispatch]);
 
   useEffect(() => {
     const resumeId = application?.resumeId;
@@ -618,6 +631,79 @@ function ApplicationDetailPanel({ applicationId, initialSection, onClose }: Appl
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-gray-600">{application.jobDescription}</p>
               </section>
             )}
+
+            <section className="mt-6 rounded-xl border border-[#C9DEDF] bg-[#F4F9F9] p-4 sm:p-5" aria-labelledby="ai-job-match-heading">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 id="ai-job-match-heading" className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                    <Sparkles size={17} className="text-[#006D77]" aria-hidden="true" /> AI Job Match
+                  </h3>
+                  <p className="mt-1 text-xs text-gray-500">Compare the skills in this job with your profile.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void dispatch(analyzeApplicationMatchThunk(applicationId))}
+                  disabled={aiAnalysisRequest?.status === "loading"}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#006D77] px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#005860] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006D77] disabled:cursor-wait disabled:opacity-60"
+                >
+                  {aiAnalysisRequest?.status === "loading" ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
+                  {aiAnalysisRequest?.status === "loading" ? "Analyzing..." : application.aiMatch ? "Analyze again" : "Analyze job match"}
+                </button>
+              </div>
+
+              <div className="mt-4 rounded-lg border border-white bg-white/80 px-3 py-3">
+                {aiQuotaStatus === "loading" && !aiQuota ? (
+                  <p className="flex items-center gap-2 text-xs text-gray-500" role="status"><LoaderCircle size={14} className="animate-spin" /> Loading monthly AI usage...</p>
+                ) : aiQuota ? (
+                  <>
+                    <p className="text-sm font-semibold text-gray-800">{aiQuota.plan === "pro" ? "Pro" : "Free"} plan</p>
+                    <p className="mt-1 text-xs text-gray-600">{aiQuota.used} / {aiQuota.limit} analyses used</p>
+                    <p className="mt-1 text-xs font-medium text-[#006D77]">{aiQuota.remaining} remaining this month</p>
+                  </>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-gray-500">{aiQuotaError?.message ?? "Monthly AI usage is unavailable."}</p>
+                    <button type="button" onClick={() => void dispatch(fetchAiUsageThunk())} className="text-xs font-semibold text-[#006D77] hover:underline">Try again</button>
+                  </div>
+                )}
+              </div>
+
+              {aiAnalysisRequest?.status === "failed" && aiAnalysisRequest.error && (
+                <div className="mt-3 rounded-lg border border-red-100 bg-red-50 px-3 py-3" role="alert">
+                  <p className="text-sm font-medium text-red-800">{aiAnalysisRequest.error.message}</p>
+                  {aiAnalysisRequest.error.code === "JOB_DESCRIPTION_REQUIRED" && <p className="mt-1 text-xs text-red-700">Add a job description to this application, then try again.</p>}
+                  {aiAnalysisRequest.error.code === "USER_SKILLS_REQUIRED" && <p className="mt-1 text-xs text-red-700">Add your skills in <Link to="/settings" className="font-semibold underline">Settings</Link> before analyzing a match.</p>}
+                  {aiAnalysisRequest.error.code === "AI_QUOTA_EXCEEDED" && <p className="mt-1 text-xs text-red-700">Your monthly allowance has been used. You can analyze again when the allowance renews.</p>}
+                </div>
+              )}
+
+              {application.aiMatch ? (
+                <div className="mt-4">
+                  <div className="flex flex-wrap items-end justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Match score</p>
+                      <p className="mt-1 text-3xl font-bold tracking-tight text-[#006D77]">{application.aiMatch.score}%</p>
+                    </div>
+                    <div className="text-right">
+                      {aiAnalysisCached && <p className="mb-1 inline-flex items-center gap-1 rounded-full bg-[#E6F1F1] px-2 py-1 text-xs font-medium text-[#006D77]"><Check size={12} /> Cached result</p>}
+                      <p className="text-xs text-gray-500">Last analyzed {formatDateTime(application.aiMatch.analyzedAt, timezone) ?? "Date unavailable"}</p>
+                    </div>
+                  </div>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-lg border border-emerald-100 bg-emerald-50/60 p-3">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Matched skills</h4>
+                      {application.aiMatch.matchedSkills.length ? <ul className="mt-2 flex flex-wrap gap-1.5">{application.aiMatch.matchedSkills.map((skill) => <li key={skill} className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-emerald-800">{skill}</li>)}</ul> : <p className="mt-2 text-xs text-emerald-800">No required skills matched.</p>}
+                    </div>
+                    <div className="rounded-lg border border-amber-100 bg-amber-50/60 p-3">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-amber-800">Missing skills</h4>
+                      {application.aiMatch.missingSkills.length ? <ul className="mt-2 flex flex-wrap gap-1.5">{application.aiMatch.missingSkills.map((skill) => <li key={skill} className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-amber-800">{skill}</li>)}</ul> : <p className="mt-2 text-xs text-amber-800">No missing required skills.</p>}
+                    </div>
+                  </div>
+                </div>
+              ) : aiAnalysisRequest?.status !== "loading" && aiAnalysisRequest?.status !== "failed" ? (
+                <p className="mt-4 rounded-lg border border-dashed border-[#B9D4D5] bg-white/60 px-3 py-3 text-sm text-gray-600">Run an analysis to see how your profile skills align with this job.</p>
+              ) : null}
+            </section>
 
             {application.offer && Object.values(application.offer).some((value) => value !== undefined && value !== "") && (
               <section className="mt-6 rounded-xl border border-gray-200 bg-gray-50/70 p-4">

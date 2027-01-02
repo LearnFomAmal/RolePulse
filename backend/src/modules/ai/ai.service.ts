@@ -5,9 +5,10 @@ import Application from "../applications/applications.model.js";
 import { ApplicationServiceError } from "../applications/applications.service.js";
 import User from "../users/users.model.js";
 import AiUsage from "./ai-usage.model.js";
+import { canonicalizeSkill, SKILL_ALIAS_MAP_VERSION } from "./skill-aliases.js";
 
 const PROMPT_VERSION = "required-skills-v1";
-const MATCHING_VERSION = "normalized-exact-v1";
+const MATCHING_VERSION = "normalized-alias-aware-v2";
 const FREE_LIMIT = 3;
 const PRO_LIMIT = 50;
 const MAX_ATTEMPTS = 3;
@@ -24,7 +25,7 @@ export class AiServiceError extends Error {
 const requiredSkillsSchema = z.object({
   requiredSkills: z.array(z.string().trim().min(1).max(80)).min(1).max(50),
 }).strict().superRefine((value, ctx) => {
-  const normalized = value.requiredSkills.map(normalizeSkill);
+  const normalized = value.requiredSkills.map(canonicalizeSkill);
   if (new Set(normalized).size !== normalized.length) {
     ctx.addIssue({ code: "custom", path: ["requiredSkills"], message: "Duplicate skills are not allowed." });
   }
@@ -172,19 +173,19 @@ export async function analyzeApplication(userIdValue: string, applicationId: Typ
   const limit = plan === "pro" ? PRO_LIMIT : FREE_LIMIT;
   const normalizedSkills = skills.map((skill) => skill.normalize("NFKC").trim().replace(/\s+/g, " ")).filter(Boolean).sort((a, b) => normalizeSkill(a).localeCompare(normalizeSkill(b)));
   const model = process.env.GROQ_MODEL ?? "";
-  const inputHash = createHash("sha256").update(JSON.stringify({ jobDescription: jobDescription.toLocaleLowerCase("en-US"), skills: normalizedSkills.map(normalizeSkill), model, promptVersion: PROMPT_VERSION, matchingVersion: MATCHING_VERSION })).digest("hex");
+  const inputHash = createHash("sha256").update(JSON.stringify({ jobDescription: jobDescription.toLocaleLowerCase("en-US"), skills: normalizedSkills.map(normalizeSkill), model, promptVersion: PROMPT_VERSION, matchingVersion: MATCHING_VERSION, aliasMapVersion: SKILL_ALIAS_MAP_VERSION })).digest("hex");
   const cached = application.aiMatch;
   if (cached && cached.inputHash === inputHash) {
     const used = await currentUsed(userId, month);
-    return { match: { score: cached.score, matchedSkills: cached.matchedSkills, missingSkills: cached.missingSkills, analyzedAt: cached.analyzedAt }, quota: quotaFor(plan, used), cached: true };
+    return { match: { score: cached.score, matchedSkills: cached.matchedSkills, missingSkills: cached.missingSkills, analyzedAt: cached.analyzedAt, inputHash: cached.inputHash }, quota: quotaFor(plan, used), cached: true };
   }
 
   await reserveCredit(userId, month, limit);
   try {
     const requiredSkills = await requestSkills(jobDescription);
-    const saved = new Set(normalizedSkills.map(normalizeSkill));
-    const matchedSkills = requiredSkills.filter((skill) => saved.has(normalizeSkill(skill)));
-    const missingSkills = requiredSkills.filter((skill) => !saved.has(normalizeSkill(skill)));
+    const saved = new Set(normalizedSkills.map(canonicalizeSkill));
+    const matchedSkills = requiredSkills.filter((skill) => saved.has(canonicalizeSkill(skill)));
+    const missingSkills = requiredSkills.filter((skill) => !saved.has(canonicalizeSkill(skill)));
     const analyzedAt = new Date();
     const score = Math.max(0, Math.min(100, Math.round(matchedSkills.length / requiredSkills.length * 100)));
     application.aiMatch = { score, matchedSkills, missingSkills, analyzedAt, inputHash };

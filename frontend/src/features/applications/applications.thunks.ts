@@ -17,6 +17,8 @@ import {
   reorderApplications,
   restoreApplication,
   updateApplication,
+  analyzeApplicationMatch,
+  fetchAiUsage,
 } from "./applications.service";
 import type {
   ApiErrorResponse,
@@ -37,6 +39,8 @@ import type {
   ReorderApplicationsPayload,
   StageHistoryListData,
   UpdateApplicationPayload,
+  AiAnalysisResponse,
+  AiQuota,
 } from "./applications.types";
 
 interface ThunkState {
@@ -142,6 +146,29 @@ export const fetchApplicationThunk = createAsyncThunk<
   async (id, { rejectWithValue }) => {
     try {
       return await fetchApplication(id);
+    } catch (error) {
+      return rejectWithValue(toApiError(error));
+    }
+  }
+);
+
+export const fetchAiUsageThunk = createAsyncThunk<AiQuota & { month: string }, void, ThunkConfig>(
+  "applications/fetchAiUsage",
+  async (_, { rejectWithValue }) => {
+    try { return await fetchAiUsage(); }
+    catch (error) { return rejectWithValue(toApiError(error)); }
+  }
+);
+
+export const analyzeApplicationMatchThunk = createAsyncThunk<
+  { applicationId: string; result: AiAnalysisResponse },
+  string,
+  ThunkConfig
+>(
+  "applications/analyzeMatch",
+  async (applicationId, { rejectWithValue }) => {
+    try {
+      return { applicationId, result: await analyzeApplicationMatch(applicationId) };
     } catch (error) {
       return rejectWithValue(toApiError(error));
     }

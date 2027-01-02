@@ -6,6 +6,7 @@ import type {
   ApplicationsApiError,
   ApplicationListParams,
   StageHistory,
+  AiQuota,
 } from "./applications.types";
 import {
   addApplicationContactThunk,
@@ -19,6 +20,8 @@ import {
   fetchApplicationThunk,
   fetchApplicationsThunk,
   fetchNextApplicationsPageThunk,
+  fetchAiUsageThunk,
+  analyzeApplicationMatchThunk,
   moveApplicationStageThunk,
   reorderApplicationsThunk,
   restoreApplicationThunk,
@@ -69,6 +72,11 @@ export interface ApplicationsState {
   historyNextCursor: string | null;
   historyStatus: RequestStatus;
   historyError: ApplicationsApiError | null;
+  aiQuota: AiQuota | null;
+  aiQuotaStatus: RequestStatus;
+  aiQuotaError: ApplicationsApiError | null;
+  aiAnalysisRequests: Record<string, { status: RequestStatus; error: ApplicationsApiError | null }>;
+  aiAnalysisCached: Record<string, boolean>;
   mutations: Record<ApplicationMutation, MutationRequest>;
 }
 
@@ -92,6 +100,11 @@ const initialState: ApplicationsState = {
   historyNextCursor: null,
   historyStatus: "idle",
   historyError: null,
+  aiQuota: null,
+  aiQuotaStatus: "idle",
+  aiQuotaError: null,
+  aiAnalysisRequests: {},
+  aiAnalysisCached: {},
   mutations: {
     create: idleMutation(),
     update: idleMutation(),
@@ -244,6 +257,42 @@ const applicationsSlice = createSlice({
       .addCase(getCurrentUserThunk.fulfilled, () => initialState)
       .addCase(getCurrentUserThunk.rejected, (_state, action) => {
         if (action.payload?.status === 401 || action.payload?.status === 403) return initialState;
+      })
+      .addCase(fetchAiUsageThunk.pending, (state) => {
+        state.aiQuotaStatus = "loading";
+        state.aiQuotaError = null;
+      })
+      .addCase(fetchAiUsageThunk.fulfilled, (state, action) => {
+        state.aiQuota = action.payload;
+        state.aiQuotaStatus = "succeeded";
+        state.aiQuotaError = null;
+      })
+      .addCase(fetchAiUsageThunk.rejected, (state, action) => {
+        state.aiQuotaStatus = "failed";
+        state.aiQuotaError = action.payload ?? { message: action.error.message ?? "Unable to load AI usage.", status: null };
+      })
+      .addCase(analyzeApplicationMatchThunk.pending, (state, action) => {
+  state.aiAnalysisRequests[action.meta.arg] = {
+    status: "loading",
+    error: null,
+  };
+
+  state.aiAnalysisCached[action.meta.arg] = false;
+})
+      .addCase(analyzeApplicationMatchThunk.fulfilled, (state, action) => {
+        const { applicationId, result } = action.payload;
+        const application = state.items.find((item) => item._id === applicationId);
+        if (application) application.aiMatch = result.match;
+        if (state.selectedApplication?._id === applicationId) state.selectedApplication.aiMatch = result.match;
+        state.aiQuota = result.quota;
+        state.aiAnalysisCached[applicationId] = result.cached;
+        state.aiAnalysisRequests[applicationId] = { status: "succeeded", error: null };
+      })
+      .addCase(analyzeApplicationMatchThunk.rejected, (state, action) => {
+        state.aiAnalysisRequests[action.meta.arg] = {
+          status: "failed",
+          error: action.payload ?? { message: action.error.message ?? "Unable to analyze this job match.", status: null },
+        };
       })
       .addCase(fetchApplicationsThunk.pending, (state) => {
         state.listStatus = "loading";
